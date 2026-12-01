@@ -14,13 +14,23 @@ function pmTap(sq){
 }
 function pmControls(){
  if(document.body.dataset.route!=='game')return;
- const row=$('arenaActions');if(!row)return;
- const select=document.createElement('select');select.setAttribute('aria-label','Pre-move');select.style.cssText='width:auto;max-width:100%;min-width:0';
- for(const [v,t] of [['off','Pre-move: Off'],['single','Single Pre-move'],['multiple','Multiple Pre-moves']])select.add(new Option(t,v));
- select.value=pmMode();select.onchange=()=>{try{localStorage.setItem('shaband-premove',select.value)}catch{}pmClear();render()};
- const clear=document.createElement('button');clear.textContent='× Pre-move';clear.onclick=()=>{pmClear();render()};
- row.after(clear);row.after(select);
- const style=document.createElement('style');style.textContent='#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}';document.head.append(style);
+ const row=$('arenaActions'),nav=document.querySelector('#shWork .navrow');if(!row||!nav)return;
+ const wrap=document.createElement('div');wrap.className='shGameMenu';
+ const toggle=document.createElement('button');toggle.type='button';toggle.textContent='☰';toggle.setAttribute('aria-label','Game options');toggle.setAttribute('aria-expanded','false');
+ const panel=document.createElement('div');panel.className='shGameMenuPanel';panel.hidden=true;
+ const close=()=>{panel.hidden=true;toggle.setAttribute('aria-expanded','false')};
+ const add=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{close();fn()};panel.append(b);return b};
+ add('⚑ وازهێنان — Resign',()=>$('arenaResign').click());
+ add('یەکسان — Draw',()=>{alert('لە یاری لەگەڵ کۆمپیوتەر، یەکسان بە یاساکانی شەترەنج دیاری دەکرێت؛ داوای یەکسانی ڕێککەوتن بەردەست نییە.')});
+ const modes=[];
+ for(const [v,t] of [['off','Pre-move: Off'],['single','Single Pre-move'],['multiple','Multiple Pre-moves']]){
+ const b=add(t,()=>{try{localStorage.setItem('shaband-premove',v)}catch{}pmClear();refresh();render()});modes.push([v,t,b]);}
+ function refresh(){for(const [v,t,b] of modes){b.textContent=(pmMode()===v?'✓ ':'')+t;b.setAttribute('aria-pressed',String(pmMode()===v))}}
+ add('× هەڵوەشاندنەوەی Pre-move',()=>{pmClear();render()});
+ toggle.onclick=()=>{panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden))};
+ document.addEventListener('click',e=>{if(!wrap.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+ wrap.append(toggle,panel);nav.prepend(wrap);refresh();$('arenaResign').hidden=true;
+ const style=document.createElement('style');style.textContent='#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}.shGameMenu{position:relative;flex:none}.shGameMenu>button{font-size:23px;color:#d4af37;min-width:44px}.shGameMenuPanel{position:absolute;right:0;top:calc(100% + 6px);width:min(250px,80vw);z-index:1000;background:#25221a;border:1px solid #9b7837;border-radius:12px;padding:8px;box-shadow:0 8px 24px #0008}.shGameMenuPanel button{display:block;width:100%;text-align:right;margin:3px 0;color:#f0d58a}.shGameMenuPanel button[aria-pressed=true]{border-color:#d4af37;background:#493b20}';document.head.append(style);
 }
 document.addEventListener('DOMContentLoaded',pmControls);
 
