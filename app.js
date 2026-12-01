@@ -179,7 +179,11 @@ function render(){
   if(S.sel===sq)cl+=" sl";if(S.hint===sq)cl+=" ht";if(S.bad===sq)cl+=" bd2";if(tg.includes(sq))cl+=" tg";
   h+=`<div class="${cl}" data-q="${sq}">${p?`<span class="p ${p.color}" style="display:block;width:90%;height:90%">${shPiece(p.color,p.type)}</span>`:""}${c===0?`<i class="rk">${8-rr}</i>`:""}${r===7?`<i class="fl">${"abcdefgh"[cc]}</i>`:""}</div>`;
  }
- $("bd").innerHTML=h;$("pgi").style.width=(S.mode==="game"?0:S.g.history().length/S.line.length*100)+"%";
+ const boardEl=$("bd");
+ const template=document.createElement("template");template.innerHTML=h;
+ const next=Array.from(template.content.children);
+ if(boardEl.children.length!==64||next.some((el,i)=>boardEl.children[i].dataset.q!==el.dataset.q)){boardEl.replaceChildren(...next);}
+ else next.forEach((el,i)=>{const old=boardEl.children[i];if(old.className!==el.className)old.className=el.className;if(old.innerHTML!==el.innerHTML)old.innerHTML=el.innerHTML;});$("pgi").style.width=(S.mode==="game"?0:S.g.history().length/S.line.length*100)+"%";
  $("continueRow").hidden=!(S.mode==="exam"&&!S.pending&&S.g.history().length===S.line.length); $("continueGame").disabled=S.g.game_over(); $("continueNote").textContent=S.g.game_over()?"ئەم هێڵە بە کۆتایی یاری دەگات؛ ئۆپێنینگێکی تر هەڵبژێرە.":"هەمان پۆزیشەن دەپارێزرێت؛ ئاستی Elo لە بەشی یاری هەڵبژێرە.";
  const learn=S.mode==="learn",list=learn?S.line:S.g.history();
  $("mv").innerHTML=list.map((m,i)=>(i%2?"":`<b>${(i>>1)+1}.</b>`)+`<span data-i="${i}" class="${learn&&i+1===S.ply?"cur":""}">${m}</span>`).join("");
