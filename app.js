@@ -1,3 +1,29 @@
+
+let pmQueue=[],pmFrom=null;
+function pmMode(){try{return localStorage.getItem('shaband-premove')||'off'}catch{return 'off'}}
+function pmClear(){pmQueue=[];pmFrom=null}
+function pmTap(sq){
+ if(pmMode()==='off'||S.g.game_over()||S.pending||$('coach').value==='on')return;
+ const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const q=f+n,p=S.g.get(q);if(p&&p.color===S.side)own[q]=p;}
+ for(const m of pmQueue){if(own[m.from]){own[m.to]=own[m.from];delete own[m.from];}}
+ if(own[sq]){pmFrom=pmFrom===sq?null:sq;render();return;}
+ if(!pmFrom)return;
+ if(pmMode()==='single')pmQueue=[];
+ if(pmQueue.length<5){let promotion='q';if(own[pmFrom]?.type==='p'&&/[18]$/.test(sq)){promotion=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(promotion))return;}pmQueue.push({from:pmFrom,to:sq,promotion});}
+ pmFrom=null;render();
+}
+function pmControls(){
+ if(document.body.dataset.route!=='game')return;
+ const row=$('arenaActions');if(!row)return;
+ const select=document.createElement('select');select.setAttribute('aria-label','Pre-move');select.style.cssText='width:auto;max-width:100%;min-width:0';
+ for(const [v,t] of [['off','Pre-move: Off'],['single','Single Pre-move'],['multiple','Multiple Pre-moves']])select.add(new Option(t,v));
+ select.value=pmMode();select.onchange=()=>{try{localStorage.setItem('shaband-premove',select.value)}catch{}pmClear();render()};
+ const clear=document.createElement('button');clear.textContent='× Pre-move';clear.onclick=()=>{pmClear();render()};
+ row.after(clear);row.after(select);
+ const style=document.createElement('style');style.textContent='#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}';document.head.append(style);
+}
+document.addEventListener('DOMContentLoaded',pmControls);
+
 /* Mobile board stability */
 {const style=document.createElement('style');style.textContent="#shCheck{min-height:1.6em;line-height:1.6em}#bd,#bd .p{animation:none!important;transition:none!important}#bd .p{filter:none!important}#bd{overflow-anchor:none;touch-action:manipulation}html{overflow-anchor:none} .playerline .identity{min-width:0;overflow-wrap:anywhere} .shClock{font-variant-numeric:tabular-nums}";document.head.append(style);}
 
@@ -48,7 +74,7 @@ function trainingKey(){const u=authInstance?.currentUser;return 'shaband-trainin
 function trainingRecord(key){try{const r=JSON.parse(localStorage.getItem(key));if(r&&Number.isFinite(r.elo)&&Number.isInteger(r.games))return r;}catch(e){}return {elo:({beginner:600,player:1000,advanced:1600,master:2200})[$('profileLevel').value]||600,games:0};}
 function trainingInfo(){const r=trainingRecord(trainingKey());$('ratingInfo').textContent='Elo: '+r.elo+' · Games: '+r.games+' · '+(r.games<10?'Placement ±25':'Rank ±8');}
 function trainingControls(on){for(const id of ['undoGame','bestGame','coach','engineChoice','level','color','timeMode','ratingMode','editApply','loadFen','reviewGame'])$(id).disabled=on;$('resignTraining').disabled=!on;}
-function trainingAbort(){trainingSession=null;trainingFinished=false;trainingControls(false);$('clockTop').hidden=$('clockBottom').hidden=true;}
+function trainingAbort(){pmClear();trainingSession=null;trainingFinished=false;trainingControls(false);$('clockTop').hidden=$('clockBottom').hidden=true;}
 function trainingAbandon(){if(trainingSession?.active){trainingFinish(0);cancelEngine();}trainingAbort();}
 function trainingStart(){if(!trainingExplicit)return;trainingExplicit=false;const mode=$('ratingMode').value,tm=$('timeMode').value;if(mode==='free'&&tm==='0')return;const key=trainingKey(),r=trainingRecord(key),parts=tm.split('+').map(Number);trainingSession={active:true,rated:mode!=='free',mode,key,r,opponent:Math.max(600,Math.min(2800,r.elo)),timed:tm!=='0',w:parts[0]*60000,b:parts[0]*60000,inc:(parts[1]||0)*1000,turn:S.g.turn(),stamp:Date.now()};if(trainingSession.rated){$('coach').value='off';$('engineChoice').value='local';}else $('coach').value='off';trainingControls(true);trainingTick();}
 function trainingFinish(score){if(!trainingSession?.active)return;const t=trainingSession;t.active=false;trainingFinished=true;trainingControls(false);if(t.rated){const k=t.r.games<10?25:8;const delta=t.mode==='adaptive'?Math.round(2*k*(score-1/(1+10**((t.opponent-t.r.elo)/400)))):Math.round(k*(2*score-1));const r={elo:Math.max(100,t.r.elo+delta),games:t.r.games+1};try{localStorage.setItem(t.key,JSON.stringify(r));}catch(e){$('ratingInfo').textContent='Storage unavailable';return;}const u=authInstance?.currentUser;if(u&&!u.isAnonymous&&t.key.startsWith("shaband-trainingSession-v1:"+u.uid+":")){ratingStore?.saveRating(firebaseApp,u,t.key.split(":").pop(),t.r,r).catch(e=>{console.warn(e);$("ratingInfo").textContent+=" · Cloud sync failed";});}trainingInfo();$('ratingInfo').textContent+=' · '+(r.elo-t.r.elo>=0?'+':'')+(r.elo-t.r.elo);}}
@@ -178,7 +204,7 @@ function render(){
   const rr=S.flip?7-r:r,cc=S.flip?7-c:c,sq="abcdefgh"[cc]+(8-rr),p=bd[rr][cc];
   let cl="s "+((rr+cc)%2?"d":"l");
   if(S.last&&(S.last.from===sq||S.last.to===sq))cl+=" lm";
-  if(S.sel===sq)cl+=" sl";if(S.hint===sq)cl+=" ht";if(S.bad===sq)cl+=" bd2";if(tg.includes(sq))cl+=" tg";
+  if(S.mode==="game"&&(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq)))cl+=" pm";if(S.sel===sq)cl+=" sl";if(S.hint===sq)cl+=" ht";if(S.bad===sq)cl+=" bd2";if(tg.includes(sq))cl+=" tg";
   h+=`<div class="${cl}" data-q="${sq}">${p?`<span class="p ${p.color}" style="display:block;width:90%;height:90%">${shPiece(p.color,p.type)}</span>`:""}${c===0?`<i class="rk">${8-rr}</i>`:""}${r===7?`<i class="fl">${"abcdefgh"[cc]}</i>`:""}</div>`;
  }
  const boardEl=$("bd");
@@ -215,11 +241,11 @@ async function engine(full=false,only=''){
 async function database(kind){const fen=S.g.fen();const el=$('dbResult');el.textContent='چاوەڕوان بە…';try{const url=kind==='end'?'https://tablebase.lichess.ovh/standard?fen=': 'https://explorer.lichess.ovh/masters?fen=';const a=await getJSON(url+encodeURIComponent(fen));el.textContent=(a.moves||[]).slice(0,12).map(m=>kind==='end'?m.san+' : '+m.category:m.san+' : '+(m.white+m.draws+m.black)+' games').join(' | ')||'هیچ داتایەک نییە';}catch(e){el.textContent='داتا بار نەبوو: '+e.message;}}
 function uciMove(x){return {from:x.slice(0,2),to:x.slice(2,4),promotion:x[4]||'q'}}
 function engineError(e){if(S.mode!=='game'||e?.message==='cancelled')return;$('engineStatus').textContent='Engine unavailable — no fallback';S.lock=false;ask('Stockfish بار نەبوو: '+(e?.message||'Worker error')+' — دووبارە هەوڵ بدە.');render();}
-function newGame(){trainingAbort();cancelEngine();clearTimeout(S.timer);Object.assign(S,{g:new Chess(),side:$('color').value,flip:$('color').value==='b',sel:null,hint:null,bad:null,last:null,lock:false,pending:false,base:0});$('fix').classList.remove('on');res('');trainingStart();gameNext();}
-async function gameNext(){if(!trainingTick())return;S.lock=true;render();if(S.g.game_over()){trainingFinish(S.g.in_checkmate()?(S.g.turn()===S.side?0:1):0.5);ask(S.g.in_checkmate()?(S.g.turn()===S.side?'کۆمپیوتەر بردیەوە':'تۆ بردتەوە'):'یاری یەکسان بوو');return;}if(S.g.turn()===S.side){S.lock=false;ask('نۆرەی تۆیە');return;}ask('Stockfish بیر دەکاتەوە…');try{const a=await engine();if(S.mode!=='game'||!trainingTick())return;if(!playLegal(a.move))throw Error();gameNext();}catch(e){engineError(e);}}
+function newGame(){pmClear();trainingAbort();cancelEngine();clearTimeout(S.timer);Object.assign(S,{g:new Chess(),side:$('color').value,flip:$('color').value==='b',sel:null,hint:null,bad:null,last:null,lock:false,pending:false,base:0});$('fix').classList.remove('on');res('');trainingStart();gameNext();}
+async function gameNext(){if(!trainingTick()){pmClear();return;}S.lock=true;render();if(S.g.game_over()){pmClear();render();trainingFinish(S.g.in_checkmate()?(S.g.turn()===S.side?0:1):0.5);ask(S.g.in_checkmate()?(S.g.turn()===S.side?'کۆمپیوتەر بردیەوە':'تۆ بردتەوە'):'یاری یەکسان بوو');return;}if(S.g.turn()===S.side){S.lock=false;pmFrom=null;if(pmQueue.length&&pmMode()!=='off'&&$('coach').value!=='on'){const m=pmQueue.shift();const legal=S.g.moves({square:m.from,verbose:true}).find(x=>x.to===m.to&&(!x.promotion||x.promotion===m.promotion));if(legal&&trainingTick()){play(legal);trainingMove(legal.color);res('');return gameNext();}pmClear();}render();ask('نۆرەی تۆیە');return;}ask('Stockfish بیر دەکاتەوە…');try{const a=await engine();if(S.mode!=='game'||!trainingTick())return;if(!playLegal(a.move))throw Error();gameNext();}catch(e){engineError(e);}}
 function playLegal(x){if(!x||x.length<4)return false;const m=S.g.move(uciMove(x));if(!m)return false;S.last=m;shSound(m);trainingMove(m.color);S.sel=S.hint=S.bad=null;return true;}
-async function gameTap(sq){if(!trainingTick())return;if(S.lock||S.pending||S.g.turn()!==S.side)return;let m=S.sel&&S.g.moves({square:S.sel,verbose:true}).find(x=>x.to===sq);if(!m){let p=S.g.get(sq);S.sel=p&&p.color===S.side?sq:null;render();return;}if(m.promotion){let p=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(p))return;m.promotion=p;}if($('coach').value==='on'&&($('engineChoice').value==='local'||localSource)){S.lock=true;ask('شیکردنەوەی جولە');try{let best=await engine(true);let actual=await engine(true,m.from+m.to+(m.promotion||''));if(best.score!==null&&actual.score!==null&&best.score-actual.score>=180&&best.move!==m.from+m.to+(m.promotion||'')){play(m);S.pending=true;S.lock=false;S.bad=m.to;S.correct=uciMove(best.move);res('هەڵەی ئەگەری: '+m.san+' — Engine: '+best.move,'bad');$('fix').classList.add('on');render();return;}}catch(e){engineError(e);return;}}if(!trainingTick())return;play(m);trainingMove(m.color);res('');gameNext();}
-$('newgame').onclick=()=>{if(trainingSession?.active&&!confirm('یاریی ئێستا واز لێ بهێنیت؟'))return;trainingAbandon();trainingExplicit=true;newGame();};$('color').onchange=()=>{trainingAbandon();newGame();previewClocks();};$('retryEngine').onclick=()=>{if(!S.pending)gameNext()};$('undoGame').onclick=()=>{cancelEngine();if(S.pending){S.g.undo();}else{while(S.g.history().length>(S.base||0)){S.g.undo();if(S.g.turn()===S.side)break;}}S.pending=false;S.bad=S.sel=S.hint=null;S.last=hist();$('fix').classList.remove('on');res('');gameNext();};
+async function gameTap(sq){if(!trainingTick())return;if(S.g.turn()!==S.side){pmTap(sq);return;}if(S.lock||S.pending)return;let m=S.sel&&S.g.moves({square:S.sel,verbose:true}).find(x=>x.to===sq);if(!m){let p=S.g.get(sq);S.sel=p&&p.color===S.side?sq:null;render();return;}if(m.promotion){let p=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(p))return;m.promotion=p;}if($('coach').value==='on'&&($('engineChoice').value==='local'||localSource)){S.lock=true;ask('شیکردنەوەی جولە');try{let best=await engine(true);let actual=await engine(true,m.from+m.to+(m.promotion||''));if(best.score!==null&&actual.score!==null&&best.score-actual.score>=180&&best.move!==m.from+m.to+(m.promotion||'')){play(m);S.pending=true;S.lock=false;S.bad=m.to;S.correct=uciMove(best.move);res('هەڵەی ئەگەری: '+m.san+' — Engine: '+best.move,'bad');$('fix').classList.add('on');render();return;}}catch(e){engineError(e);return;}}if(!trainingTick())return;play(m);trainingMove(m.color);res('');gameNext();}
+$('newgame').onclick=()=>{if(trainingSession?.active&&!confirm('یاریی ئێستا واز لێ بهێنیت؟'))return;trainingAbandon();trainingExplicit=true;newGame();};$('color').onchange=()=>{trainingAbandon();newGame();previewClocks();};$('retryEngine').onclick=()=>{if(!S.pending)gameNext()};$('undoGame').onclick=()=>{pmClear();cancelEngine();if(S.pending){S.g.undo();}else{while(S.g.history().length>(S.base||0)){S.g.undo();if(S.g.turn()===S.side)break;}}S.pending=false;S.bad=S.sel=S.hint=null;S.last=hist();$('fix').classList.remove('on');res('');gameNext();};
 $('bestGame').onclick=async()=>{if(S.lock||S.pending)return;S.lock=true;try{let a=await engine(true);let m=uciMove(a.move);S.hint=S.sel=m.from;res('Engine: '+a.move);S.lock=false;render();}catch(e){engineError(e);}};
 $('continueGame').onclick=()=>{if(S.mode!=='exam'||S.pending||S.g.history().length!==S.line.length||S.g.game_over())return;cancelEngine();clearTimeout(S.timer);S.mode='game';S.base=S.g.history().length;S.side=S.o.s;$('color').value=S.side;S.flip=S.side==='b';S.pending=false;S.sel=S.hint=S.bad=null;res('');gameNext();};
 $('exportPGN').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([S.g.pgn()],{type:'text/plain'}));a.download='SHABAND_game.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
