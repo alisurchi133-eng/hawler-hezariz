@@ -1,3 +1,5 @@
+/* Mobile board stability */
+{const style=document.createElement('style');style.textContent="#shCheck{min-height:1.6em;line-height:1.6em}#bd,#bd .p{animation:none!important;transition:none!important}#bd .p{filter:none!important}#bd{overflow-anchor:none;touch-action:manipulation}html{overflow-anchor:none} .playerline .identity{min-width:0;overflow-wrap:anywhere} .shClock{font-variant-numeric:tabular-nums}";document.head.append(style);}
 
 const $=id=>document.getElementById(id);
 const T=(n,s,l,r)=>{const R={};(r||"").split("|").forEach(e=>{const i=e.indexOf("="),m=e.slice(0,i).match(/^(\d+)(\.+)/);if(m)R[(m[1]-1)*2+(m[2].length>1?1:0)]=e.slice(i+1)});return{n,s,R,m:l.replace(/\d+\./g," ").trim().split(/\s+/)}};
