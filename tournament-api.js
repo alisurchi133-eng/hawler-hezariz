@@ -7,7 +7,17 @@ const app = initializeApp({
   projectId: 'hawler-hezariz-ea338',
 });
 const auth = getAuth(app);
-const base = 'https://shaband-api.alisurchi133.workers.dev/api/swiss/live';
+const origin = 'https://shaband-api.alisurchi133.workers.dev';
+const base = origin + '/api/swiss/live';
+
+export async function swissReady() {
+  try {
+    const response = await fetch(origin + '/health', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    return response.ok && (await response.json()).swissTablesReady === true;
+  } catch {
+    return false;
+  }
+}
 export const watchUser = callback => onAuthStateChanged(auth, user => callback(
   user?.emailVerified && !user.isAnonymous ? user : null,
 ));

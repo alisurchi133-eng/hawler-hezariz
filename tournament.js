@@ -1,4 +1,4 @@
-import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=370';
+import { $, clock, signInMessage, swiss, swissReady, watchUser } from './tournament-api.js?v=375';
 
 const range = (first, count) => Array.from({ length: count }, (_, i) => first + i);
 const options = (id, values, selected) => {
@@ -197,11 +197,18 @@ $('leave').onclick = async () => {
     msg(error.message);
   }
 };
-watchUser(account => {
+watchUser(async account => {
   reset();
+  const active = generation;
   user = account;
-  $('content').hidden = !user;
-  msg(user ? '' : signInMessage);
+  $('content').hidden = true;
   const incoming = query.get('tournament');
-  if (user && codePattern.test(incoming)) show(incoming);
+  if (codePattern.test(incoming)) $('legacy').href = tournamentLink(incoming, 'tournament-legacy.html');
+  if (!user) return msg(signInMessage);
+  const ready = await swissReady();
+  if (generation !== active) return;
+  if (!ready) return msg('پاڵەوانیەتیی ئۆنلاین هێشتا بەردەست نییە. ژوورە کۆنەکان بەردەستن.');
+  $('content').hidden = false;
+  msg('');
+  if (codePattern.test(incoming)) show(incoming);
 });

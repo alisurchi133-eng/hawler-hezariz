@@ -9,7 +9,10 @@
     "chess.js": "1.4.0"
   },
   "devDependencies": {
-    "miniflare": "4.20260526.0",
-    "wrangler": "4.95.0"
+    "miniflare": "5.20261129.0-beta",
+    "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   }
 }

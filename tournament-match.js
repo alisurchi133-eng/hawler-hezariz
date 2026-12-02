@@ -1,4 +1,4 @@
-import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=370';
+import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=375';
 
 const id = new URLSearchParams(location.search).get('match');
 const path = '/games/' + encodeURIComponent(id);

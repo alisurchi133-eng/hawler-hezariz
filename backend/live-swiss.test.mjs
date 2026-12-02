@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { Miniflare } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import worker from './worker.mjs';
 
 const jwks = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -9,11 +9,11 @@ const project = 'swiss-test';
 const prefix = '/api/swiss/live';
 
 test('Worker and D1 run authenticated Swiss matches to completion', async t => {
-  const runtime = new Miniflare({
+  const runtime = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: 'export default {}',
     d1Databases: ['DB'],
-  });
+  }));
   t.after(() => runtime.dispose());
   const { DB } = await runtime.getBindings();
   await DB.prepare('CREATE TABLE players (uid TEXT PRIMARY KEY, display_name TEXT, rating INTEGER, games_played INTEGER)').run();
