@@ -1,0 +1,18 @@
+name: Worker deployment preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cloudflare-preflight.yml'
+permissions: {}
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check existing binding and public health
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer $CF_TOKEN" https://api.cloudflare.com/client/v4/accounts/dbd1586198c730e67eb2d564405bf394/workers/scripts/shaband-api/settings | jq -e '.success and any(.result.bindings[]; .name == "DB" and .type == "d1" and .id == "292aaa22-acdd-4bb5-82a4-abee4e6268aa")'
+          curl -fsS https://shaband-api.alisurchi133.workers.dev/health | jq '{version,databaseConnected,tablesReady}'
