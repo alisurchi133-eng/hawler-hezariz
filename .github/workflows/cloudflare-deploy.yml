@@ -1,0 +1,24 @@
+name: Deploy SHABAND Worker
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shaband-worker-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate candidate
+        run: node --check backend/worker.mjs
+      - name: Deploy preserving existing bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: dbd1586198c730e67eb2d564405bf394
+        run: |
+          npx --yes wrangler@4 deploy --config backend/wrangler.toml --keep-vars
+      - name: Check health
+        run: |
+          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.7.0" and .databaseConnected and .tablesReady'
