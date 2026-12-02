@@ -1,0 +1,13 @@
+name = "shaband-api"
+main = "worker.mjs"
+compatibility_date = "2026-11-29"
+workers_dev = true
+keep_vars = true
+
+[vars]
+FIREBASE_PROJECT_ID = "hawler-hezariz-ea338"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shaband-db"
+database_id = "292aaa22-acdd-4bb5-82a4-abee4e6268aa"
