@@ -1,0 +1,34 @@
+const VERSION="3.5.7";
+const ORIGIN="https://alisurchi133-eng.github.io";
+function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
+function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
+async function verifyToken(request,env){
+const auth=request.headers.get("Authorization")||"";if(!auth.startsWith("Bearer "))throw Error("Authentication required");
+const parts=auth.slice(7).split(".");if(parts.length!==3)throw Error("Invalid token");
+const header=decodeJSON(parts[0]),payload=decodeJSON(parts[1]),project=env.FIREBASE_PROJECT_ID,now=Math.floor(Date.now()/1000);
+if(!project||header.alg!=="RS256"||typeof header.kid!=="string"||payload.aud!==project||payload.iss!==`https://securetoken.google.com/${project}`||typeof payload.exp!=="number"||payload.exp<=now||typeof payload.iat!=="number"||payload.iat>now||typeof payload.auth_time!=="number"||payload.auth_time>now||typeof payload.sub!=="string"||!payload.sub||payload.sub.length>128)throw Error("Invalid Firebase token");
+const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!response.ok)throw Error("Verification unavailable");
+const keys=await response.json(),jwk=keys.keys.find(k=>k.kid===header.kid);if(!jwk)throw Error("Unknown signing key");
+const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
+if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
+return {uid:payload.sub,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
+}
+export default {async fetch(request,env){
+const url=new URL(request.url),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+const json=(data,status=200)=>new Response(JSON.stringify(data,null,2),{status,headers});
+if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
+try{
+if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
+const result=await env.DB.prepare("SELECT 1 AS connected").first();
+const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
+return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,tournamentEngine:"pending",swissPairing:"pending",fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+}
+if(url.pathname==="/api/me"&&["GET","POST"].includes(request.method)){
+let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+await env.DB.prepare("INSERT INTO players (uid, display_name, rating, games_played) VALUES (?, ?, 1200, 0) ON CONFLICT(uid) DO NOTHING").bind(user.uid,user.name).run();
+const player=await env.DB.prepare("SELECT uid, display_name, rating, games_played FROM players WHERE uid = ?").bind(user.uid).first();return json({authenticated:true,player});
+}
+return json({error:"Endpoint not found"},404);
+}catch{return json({error:"Backend temporarily unavailable"},503)}
+}};
