@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { Miniflare } from 'miniflare';
+import worker from './worker.mjs';
+
+const jwks = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const project = 'swiss-test';
+const prefix = '/api/swiss/live';
+
+test('Worker and D1 run authenticated Swiss matches to completion', async t => {
+  const runtime = new Miniflare({
+    modules: true,
+    script: 'export default {}',
+    d1Databases: ['DB'],
+  });
+  t.after(() => runtime.dispose());
+  const { DB } = await runtime.getBindings();
+  await DB.prepare('CREATE TABLE players (uid TEXT PRIMARY KEY, display_name TEXT, rating INTEGER, games_played INTEGER)').run();
+  const migration = await readFile(new URL('./migrations/0001_live_swiss.sql', import.meta.url), 'utf8');
+  await DB.batch(migration.split(';').filter(sql => sql.trim()).map(sql => DB.prepare(sql)));
+
+  const algorithm = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256', publicExponent: new Uint8Array([1, 0, 1]), modulusLength: 2048 };
+  const { privateKey, publicKey } = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify']);
+  const jwk = { ...await crypto.subtle.exportKey('jwk', publicKey), kid: 'test' };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (request, ...args) => request === jwks ?
+    Promise.resolve(Response.json({ keys: [jwk] }, { headers: { 'Cache-Control': 'max-age=30' } })) :
+    realFetch(request, ...args);
+  t.after(() => { globalThis.fetch = realFetch; });
+  const now = Math.floor(Date.now() / 1000);
+  const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  async function token(uid, verified = true) {
+    const input = base64({ alg: 'RS256', kid: jwk.kid }) + '.' + base64({
+      sub: uid, name: uid, email_verified: verified, firebase: { sign_in_provider: 'password' },
+      aud: project, iss: 'https://securetoken.google.com/' + project, exp: now + 3600, iat: now, auth_time: now,
+    });
+    const signature = await crypto.subtle.sign(algorithm, privateKey, new TextEncoder().encode(input));
+    return input + '.' + Buffer.from(signature).toString('base64url');
+  }
+  const tokens = new Map(await Promise.all(['Alice', 'Bob', 'Carol', 'Unverified'].map(async uid => [uid, await token(uid, uid !== 'Unverified')])));
+  const env = { DB, FIREBASE_PROJECT_ID: project };
+  async function request(uid, path, body, expected = 200) {
+    const response = await worker.fetch(new Request('https://shaband.test' + prefix + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: uid ? { Authorization: 'Bearer ' + tokens.get(uid) } : {},
+      body: JSON.stringify(body),
+    }), env);
+    const data = await response.json();
+    assert.equal(response.status, expected, JSON.stringify(data));
+    return data;
+  }
+  async function tick() {
+    let scheduled;
+    await worker.scheduled({}, env, { waitUntil(promise) { scheduled = promise; } });
+    await scheduled;
+  }
+  async function closeLobby(code) {
+    await DB.prepare('UPDATE swiss_events SET due_at = 0 WHERE code = ?').bind(code).run();
+    await Promise.all([tick(), tick()]);
+  }
+
+  const config = { kind: 'free', name: 'Swiss test', capacity: 2, wait: 3, time: '3+2', rounds: 1, rest: 0 };
+  await request(null, '/events', config, 401);
+  await request('Unverified', '/events', config, 403);
+  await request('Alice', '/events', { ...config, kind: 'paid' }, 400);
+  const { code } = await request('Alice', '/events', config);
+  const event = '/events/' + code;
+  await request('Bob', event + '/join', {});
+  assert.equal((await request('Bob', event)).pending, true);
+  await request('Bob', event + '/approve', { uid: 'Bob' }, 403);
+  await request('Alice', event + '/approve', { uid: 'Bob' });
+  await closeLobby(code);
+
+  const lobby = await request('Alice', event);
+  assert.equal(lobby.phase, 'playing');
+  assert.equal((await request('Bob', event)).assignment.id, lobby.assignment.id);
+  const game = '/games/' + lobby.assignment.id;
+  const first = await request('Alice', game);
+  const white = first.white.uid;
+  const black = first.black.uid;
+  assert.equal(first.whiteTimeMs, 180000);
+  assert.equal(first.blackTimeMs, 180000);
+  await request('Carol', game, undefined, 404);
+  await request('Carol', game + '/resign', {}, 404);
+  await request(black, game + '/move', { from: 'e7', to: 'e5', ply: 0 }, 409);
+  await request(white, game + '/move', { from: 'e2', to: 'e5', ply: 0 }, 400);
+  await request(white, game + '/result', { result: '1-0' }, 404);
+
+  await Promise.all([
+    request(white, game + '/move', { from: 'f2', to: 'f3', ply: 0 }).catch(error => error),
+    request(white, game + '/move', { from: 'f2', to: 'f3', ply: 0 }).catch(error => error),
+  ]).then(responses => {
+    assert.equal(responses.filter(result => result.ply === 1).length, 1);
+    assert.equal(responses.filter(result => result.actual === 409).length, 1);
+  });
+  const observed = await request(black, game);
+  assert.equal(observed.ply, 1);
+  assert.equal(observed.turn, 'b');
+  assert.ok(observed.whiteTimeMs > 180000);
+  await request(black, game + '/move', { from: 'e7', to: 'e5', ply: 1 });
+  await request(white, game + '/move', { from: 'g2', to: 'g4', ply: 2 });
+  const mate = await request(black, game + '/move', { from: 'd8', to: 'h4', ply: 3 });
+  assert.equal(mate.reason, 'checkmate');
+  assert.equal(mate.result, '0-1');
+  assert.match(mate.pgn, /Qh4#/);
+  assert.equal((await request(white, game)).result, '0-1');
+  const completed = await request(white, event);
+  assert.equal(completed.phase, 'finished');
+  assert.equal(completed.winner, black);
+  assert.deepEqual(completed.standings.map(p => [p.points, p.buchholz]), [[1, 0], [0, 1]]);
+  const moves = await DB.prepare('SELECT ply, move FROM swiss_moves WHERE game_id = ? ORDER BY ply').bind(first.id).all();
+  assert.deepEqual(moves.results.map(move => [move.ply, JSON.parse(move.move).san]), [[1, 'f3'], [2, 'e5'], [3, 'g4'], [4, 'Qh4#']]);
+
+  const second = await request('Alice', '/events', { ...config, capacity: 3, rounds: 2, rest: 30 });
+  const multi = '/events/' + second.code;
+  for (const uid of ['Bob', 'Carol']) {
+    await request(uid, multi + '/join', {});
+    await request('Alice', multi + '/approve', { uid });
+  }
+  await closeLobby(second.code);
+  const round1 = await request('Alice', multi);
+  const round1Game = '/games/' + round1.assignment.id;
+  const match1 = await request('Alice', round1Game);
+  await request(match1.white.uid, round1Game + '/draw', {});
+  assert.equal((await request(match1.black.uid, round1Game + '/draw', {})).result, '1/2-1/2');
+  const rest = await request('Alice', multi);
+  assert.equal(rest.phase, 'rest');
+  assert.ok(rest.readyAt > rest.serverNow);
+  assert.equal((await request('Carol', multi)).assignment.bye, true);
+  await DB.prepare('UPDATE swiss_events SET due_at = 0 WHERE code = ?').bind(second.code).run();
+  await tick();
+  const round2 = await request('Carol', multi);
+  assert.equal(round2.round, 2);
+  assert.ok(round2.assignment.id);
+  const match2 = await request('Carol', '/games/' + round2.assignment.id);
+  await DB.prepare(
+    "UPDATE swiss_games SET deadline = 0, data = json_set(data, '$.turn_started_at', 0) WHERE id = ?",
+  ).bind(match2.id).run();
+  await tick();
+  const timeout = await request('Carol', '/games/' + match2.id);
+  assert.equal(timeout.result, '0-1');
+  assert.equal(timeout.reason, 'timeout');
+  assert.equal(timeout.whiteTimeMs, 0);
+  const final = await request('Carol', multi);
+  assert.equal(final.phase, 'finished');
+  assert.equal(final.standings.reduce((sum, row) => sum + row.points, 0), 4);
+  assert.equal(final.standings.every(row => row.byes <= 1), true);
+});

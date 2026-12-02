@@ -1,0 +1,15 @@
+{
+  "name": "shaband-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "chess.js": "1.4.0"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260526.0",
+    "wrangler": "4.95.0"
+  }
+}

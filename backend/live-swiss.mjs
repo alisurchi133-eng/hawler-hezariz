@@ -1,0 +1,274 @@
+import { standings } from './swiss.mjs';
+import { planRound } from './round-plan.mjs';
+import { completeRound } from './round-completion.mjs';
+import { matchAccess, initialMatch } from './match-access.mjs';
+import { finalizedResult } from './match-result.mjs';
+import { deadline, expire, newGame, play } from './live-game.mjs';
+
+const phases = new Set(['lobby', 'rest']);
+const restOptions = [0, 30, 60, 120, 180, 240, 300];
+const codePattern = /^SH[0-9]{6}$/;
+const changes = result => result.meta.changes > 0;
+const decode = row => row && { ...row, ...JSON.parse(row.data) };
+const error = (message, status = 400) => ({ body: { error: message }, status });
+const ok = body => ({ body, status: 200 });
+const member = (event, uid) => event.members.find(player => player.uid === uid);
+const gamesFor = async (db, code, round) => (await db.prepare(`
+  SELECT id, round, status, deadline, json_extract(data, '$.white_uid') AS white_uid,
+    json_extract(data, '$.black_uid') AS black_uid, json_extract(data, '$.result') AS result
+  FROM swiss_games WHERE code = ? AND round <= ? ORDER BY round, id
+`).bind(code, round).all()).results;
+const getEvent = async (db, code) => decode(await db.prepare('SELECT * FROM swiss_events WHERE code = ?').bind(code).first());
+const getGame = async (db, id) => decode(await db.prepare('SELECT * FROM swiss_games WHERE id = ?').bind(id).first());
+
+async function create(db, user, input, now) {
+  const { name, capacity, wait, time, rounds, rest, kind } = input;
+  if (kind !== 'free') return error('Paid tournaments are disabled');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
+      !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
+      !Number.isInteger(wait) || wait < 3 || wait > 20 ||
+      !Number.isInteger(rounds) || rounds < 1 || rounds > 10 || rounds >= capacity ||
+      !restOptions.includes(rest)) return error('Invalid tournament settings');
+  try {
+    initialMatch({ white: 'w', black: 'b' }, time);
+  } catch {
+    return error('Invalid time control');
+  }
+  const data = {
+    name: name.trim(), host: user.uid, capacity, time, rounds, rest,
+    members: [await player(db, user)], pending: [], removed: [], winner: null,
+  };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = 'SH' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+    const result = await db.prepare(
+      "INSERT INTO swiss_events (code, phase, due_at, data) VALUES (?, 'lobby', ?, ?) ON CONFLICT(code) DO NOTHING",
+    ).bind(code, now + wait * 60000, JSON.stringify(data)).run();
+    if (changes(result)) return ok({ code });
+  }
+  return error('Could not allocate a tournament code', 503);
+}
+
+async function player(db, user) {
+  const saved = await db.prepare('SELECT display_name, rating FROM players WHERE uid = ?').bind(user.uid).first();
+  return { uid: user.uid, name: saved?.display_name || user.name, rating: saved?.rating ?? 1200 };
+}
+
+function eventData(event) {
+  const { name, host, capacity, time, rounds, rest, members, pending, removed, winner } = event;
+  return { name, host, capacity, time, rounds, rest, members, pending, removed, winner };
+}
+
+async function lobbyAction(db, event, user, action, input, now) {
+  if (action === 'join' && member(event, user.uid)) return ok({ code: event.code });
+  if (event.phase !== 'lobby' || event.due_at <= now) return error('Registration is closed', 409);
+  const data = eventData(event);
+  const uid = user.uid;
+  if (action === 'join') {
+    if (data.removed.includes(uid)) return error('Entry was declined', 403);
+    if (data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
+    if (data.members.length >= data.capacity || data.pending.length >= 44) return error('Lobby is full', 409);
+    data.pending.push(await player(db, user));
+  } else if (action === 'leave') {
+    if (data.host === uid) return error('The host cannot leave the lobby', 409);
+    if (!member(event, uid) && !data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
+    data.members = data.members.filter(p => p.uid !== uid);
+    data.pending = data.pending.filter(p => p.uid !== uid);
+  } else {
+    if (data.host !== uid || input.uid === uid) return error('Host only', 403);
+    const candidate = data.pending.find(p => p.uid === input.uid);
+    if (action === 'kick' ? !member(event, input.uid) : !candidate) return error('Player unavailable', 409);
+    if (action === 'approve') {
+      if (data.members.length >= data.capacity) return error('Lobby is full', 409);
+      data.members.push(candidate);
+    } else {
+      data.members = data.members.filter(p => p.uid !== input.uid);
+      data.removed.push(input.uid);
+    }
+    data.pending = data.pending.filter(p => p.uid !== input.uid);
+  }
+  const result = await db.prepare(
+    "UPDATE swiss_events SET data = ?, revision = revision + 1 WHERE code = ? AND revision = ? AND phase = 'lobby' AND due_at > ?",
+  ).bind(JSON.stringify(data), event.code, event.revision, Date.now()).run();
+  return changes(result) ? ok({ code: event.code }) : error('Lobby changed, please retry', 409);
+}
+
+async function saveGame(db, game, next, move, now) {
+  const update = db.prepare(
+    "UPDATE swiss_games SET data = ?, status = ?, deadline = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND status = 'active'",
+  ).bind(JSON.stringify(next), next.status, deadline(next), game.id, game.revision);
+  if (!move) return changes(await update.run());
+
+  const insert = db.prepare(`
+    INSERT INTO swiss_moves (game_id, ply, played_at, move)
+    SELECT id, ?, ?, ? FROM swiss_games WHERE id = ? AND revision = ? AND status = 'active'
+  `).bind(next.ply, now, JSON.stringify(move), game.id, game.revision);
+  const [, result] = await db.batch([insert, update]);
+  return changes(result);
+}
+
+async function startRound(db, event, data, plan, now) {
+  const transition = crypto.randomUUID();
+  const statements = [db.prepare(`
+    UPDATE swiss_events SET phase = 'playing', round = ?, due_at = NULL, data = ?, transition = ?, revision = revision + 1
+    WHERE code = ? AND revision = ?
+  `).bind(plan.round, JSON.stringify(data), transition, event.code, event.revision)];
+  const matches = plan.pairs.map(pair => newGame(pair, data.time, now));
+  if (plan.bye) matches.push({ white_uid: plan.bye, black_uid: null, status: 'finished', result: 'bye' });
+  for (const [index, match] of matches.entries()) {
+    statements.push(db.prepare(`
+      INSERT INTO swiss_games (id, code, round, status, deadline, data)
+      SELECT ?, code, round, ?, ?, ? FROM swiss_events WHERE code = ? AND transition = ?
+    `).bind(`${event.code}-${plan.round}-${index + 1}`, match.status, deadline(match), JSON.stringify(match), event.code, transition));
+  }
+  await db.batch(statements);
+}
+
+export async function advance(db, code, now = Date.now()) {
+  // A zero-rest transition can complete a round and start the next one in one call.
+  for (let step = 0; step < 3; step++) {
+    const event = await getEvent(db, code);
+    if (!event || (!phases.has(event.phase) && event.phase !== 'playing')) return event;
+    const data = eventData(event);
+
+    if (phases.has(event.phase)) {
+      if (now < event.due_at) return event;
+      if (event.phase === 'lobby') {
+        data.pending = [];
+        data.rounds = Math.min(data.rounds, data.members.length - 1);
+        if (data.members.length < 2) {
+          await setPhase(db, event, 'cancelled', null, { ...data, rounds: event.rounds });
+          continue;
+        }
+      }
+      const games = event.round ? await gamesFor(db, code, event.round) : [];
+      const plan = planRound({
+        players: data.members, results: games.map(finalizedResult), currentRound: event.round,
+        totalRounds: data.rounds, deadlineMs: event.due_at, restUntilMs: event.due_at,
+      }, now);
+      await startRound(db, event, data, plan, Date.now());
+      return getEvent(db, code);
+    }
+
+    const games = await gamesFor(db, code, event.round);
+    const current = games.filter(game => game.round === event.round);
+    const expired = current.filter(game => game.status === 'active' && game.deadline <= now);
+    if (expired.length) {
+      await Promise.all(expired.map(async ({ id }) => {
+        const game = await getGame(db, id);
+        if (game.status === 'active' && game.deadline <= now) {
+          await saveGame(db, game, expire(game), null, now);
+        }
+      }));
+      continue;
+    }
+    if (current.some(game => game.status === 'active')) return event;
+    const completion = completeRound({
+      players: data.members, previousResults: games.filter(game => game.round < event.round).map(finalizedResult),
+      matches: current, currentRound: event.round, totalRounds: data.rounds, restSeconds: data.rest,
+    }, now);
+    data.winner = completion.winner ?? null;
+    await setPhase(db, event, completion.status, completion.restUntilMs ?? null, data);
+  }
+  return getEvent(db, code);
+}
+
+function setPhase(db, event, phase, dueAt, data) {
+  return db.prepare(`
+    UPDATE swiss_events SET phase = ?, due_at = ?, data = ?, revision = revision + 1
+    WHERE code = ? AND revision = ?
+  `).bind(phase, dueAt, JSON.stringify(data), event.code, event.revision).run();
+}
+
+export async function advanceScheduled(db, now = Date.now()) {
+  const { results } = await db.prepare(`
+    SELECT code FROM swiss_events WHERE phase IN ('lobby', 'rest') AND due_at <= ?
+    UNION
+    SELECT code FROM swiss_games WHERE status = 'active' AND deadline <= ?
+    UNION
+    SELECT e.code FROM swiss_events e WHERE e.phase = 'playing' AND NOT EXISTS (
+      SELECT 1 FROM swiss_games g WHERE g.code = e.code AND g.round = e.round AND g.status = 'active'
+    )
+    LIMIT 40
+  `).bind(now, now).all();
+  const failures = [];
+  for (const { code } of results) {
+    try {
+      await advance(db, code, now);
+    } catch (error) {
+      failures.push(error);
+      console.error('Swiss scheduled update failed for', code, error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, 'Swiss scheduled updates failed');
+}
+
+async function view(db, event, user) {
+  const approved = Boolean(member(event, user.uid));
+  const pending = event.pending.some(p => p.uid === user.uid);
+  const removed = event.removed.includes(user.uid);
+  if (!approved && !pending && !removed) return error('Tournament unavailable', 404);
+  const { code, name, host, capacity, time, rounds, round, phase, winner } = event;
+  const data = { code, name, host, capacity, time, rounds, round, phase, winner, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
+  if (!approved) return ok(data);
+  data.members = event.members;
+  if (host === user.uid) data.requests = event.pending;
+  if (!round) return ok(data);
+
+  const games = await gamesFor(db, code, round);
+  const finished = games.filter(game => game.status === 'finished');
+  data.standings = standings(event.members, finished.map(finalizedResult))
+    .map(({ uid, name, points, buchholz, byes }, i) => ({ uid, name, points, buchholz, byes, rank: i + 1 }));
+  const current = games.find(game => game.round === round && [game.white_uid, game.black_uid].includes(user.uid));
+  if (current) data.assignment = current.black_uid ? { id: current.id, result: current.result } : { bye: true };
+  return ok(data);
+}
+
+function gameView(game, user, event) {
+  const access = matchAccess(game, user.uid);
+  return ok({
+    ...access, revision: game.revision, code: game.code, round: game.round, serverNow: Date.now(), reason: game.reason,
+    drawOffer: game.drawOffer,
+    white: member(event, game.white_uid), black: member(event, game.black_uid),
+  });
+}
+
+export async function liveSwiss(request, db, user, path) {
+  const now = Date.now();
+  const input = request.method === 'POST' ? await request.json().catch(() => null) : {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return error('Invalid JSON');
+  const [resource, id, action, extra] = path.slice(1).split('/');
+  if (extra !== undefined) return error('Endpoint not found', 404);
+  if (resource === 'events') {
+    if (request.method === 'POST' && id === undefined) return create(db, user, input, now);
+    if (!codePattern.test(id)) return error('Tournament unavailable', 404);
+    const event = await advance(db, id, now);
+    if (!event) return error('Tournament unavailable', 404);
+    if (request.method === 'GET' && action === undefined) return view(db, event, user);
+    if (request.method === 'POST' && ['join', 'leave', 'approve', 'reject', 'kick'].includes(action)) {
+      return lobbyAction(db, event, user, action, input, now);
+    }
+  }
+  if (resource === 'games' && /^SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2}$/.test(id)) {
+    let game = await getGame(db, id);
+    if (!game?.black_uid || ![game.white_uid, game.black_uid].includes(user.uid)) return error('Match unavailable', 404);
+    let event = await getEvent(db, game.code);
+    if (request.method === 'GET' && action === undefined) {
+      if (game.status === 'active' && game.deadline <= now) {
+        event = await advance(db, game.code, now);
+        game = await getGame(db, id);
+      }
+      return gameView(game, user, event);
+    }
+    if (request.method === 'POST' && ['move', 'resign', 'draw'].includes(action)) {
+      if (game.status !== 'active') return error('Match is finished', 409);
+      const outcome = play(game, matchAccess(game, user.uid).color, action, input, now);
+      if (outcome.error) return error(outcome.error, outcome.status);
+      // Persist only game data. Keep the row's identity and revision in SQL.
+      const { data, revision, id: gameId, code, round, deadline: previousDeadline, ...next } = outcome.match;
+      if (!await saveGame(db, game, next, outcome.move, now)) return error('Match changed, please retry', 409);
+      if (next.status === 'finished') event = await advance(db, game.code);
+      return gameView({ ...game, ...next, revision: game.revision + 1 }, user, event);
+    }
+  }
+  return error('Endpoint not found', 404);
+}

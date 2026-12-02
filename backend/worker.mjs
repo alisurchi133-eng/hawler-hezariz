@@ -1,24 +1,38 @@
 import {pairSwiss,standings} from "./swiss.mjs";
 import {planRound} from "./round-plan.mjs";
 import {initialMatch,matchAccess} from "./match-access.mjs";
-import {completeRound} from "./round-completion.mjs";
-const VERSION="3.5.7";
+import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
+const VERSION="3.7.0";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
 function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
+const jwksUrl="https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+let keyCache, keyRequest;
+async function signingKeys(){
+if(keyCache?.expires>Date.now())return keyCache.keys;
+if(!keyRequest)keyRequest=(async()=>{
+const response=await fetch(jwksUrl);if(!response.ok)throw Error("Verification unavailable");
+const {keys}=await response.json();
+const lifetime=Number(response.headers.get("Cache-Control")?.match(/max-age=(\d+)/)?.[1]||0);
+keyCache={keys,expires:Date.now()+lifetime*1000};
+return keys;
+})().finally(()=>{keyRequest=null});
+return keyRequest;
+}
 async function verifyToken(request,env){
 const auth=request.headers.get("Authorization")||"";if(!auth.startsWith("Bearer "))throw Error("Authentication required");
 const parts=auth.slice(7).split(".");if(parts.length!==3)throw Error("Invalid token");
 const header=decodeJSON(parts[0]),payload=decodeJSON(parts[1]),project=env.FIREBASE_PROJECT_ID,now=Math.floor(Date.now()/1000);
 if(!project||header.alg!=="RS256"||typeof header.kid!=="string"||payload.aud!==project||payload.iss!==`https://securetoken.google.com/${project}`||typeof payload.exp!=="number"||payload.exp<=now||typeof payload.iat!=="number"||payload.iat>now||typeof payload.auth_time!=="number"||payload.auth_time>now||typeof payload.sub!=="string"||!payload.sub||payload.sub.length>128)throw Error("Invalid Firebase token");
-const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!response.ok)throw Error("Verification unavailable");
-const keys=await response.json(),jwk=keys.keys.find(k=>k.kid===header.kid);if(!jwk)throw Error("Unknown signing key");
+const keys=await signingKeys(),jwk=keys.find(k=>k.kid===header.kid);if(!jwk)throw Error("Unknown signing key");
 const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
 if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
 if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
-return {uid:payload.sub,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
+return {uid:payload.sub,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
 }
-export default {async fetch(request,env){
+export default {
+async scheduled(_event,env,ctx){ctx.waitUntil(advanceScheduled(env.DB));},
+async fetch(request,env){
 const url=new URL(request.url),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data,null,2),{status,headers});
 if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -26,7 +40,14 @@ try{
 if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
 const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
-return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,tournamentEngine:"pending",swissPairing:"pending",fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
+return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+}
+if(url.pathname.startsWith("/api/swiss/live/")&&["GET","POST"].includes(request.method)){
+let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+if(!user.verified)return json({error:"Verified account required"},403);
+const result=await liveSwiss(request,env.DB,user,url.pathname.slice("/api/swiss/live".length));
+return json(result.body,result.status);
 }
 if(url.pathname==="/api/me"&&["GET","POST"].includes(request.method)){
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
@@ -54,5 +75,5 @@ return json({preview:true,plan,matches:plan.status==="ready"?plan.pairs.map(p=>i
 }catch{return json({error:"Invalid round configuration"},400)}
 }
 return json({error:"Endpoint not found"},404);
-}catch{return json({error:"Backend temporarily unavailable"},503)}
+}catch(error){console.error(error);return json({error:"Backend temporarily unavailable"},503)}
 }};

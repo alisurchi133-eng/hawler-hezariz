@@ -9,16 +9,26 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
       - name: Validate candidate
-        run: node --check backend/worker.mjs
-      - name: Deploy preserving existing bindings
+        run: npm test
+      - name: Apply D1 migrations and deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: dbd1586198c730e67eb2d564405bf394
         run: |
-          npx --yes wrangler@4 deploy --config backend/wrangler.toml --keep-vars
+          npx wrangler d1 migrations apply DB --remote
+          npx wrangler deploy --keep-vars
       - name: Check health
         run: |
-          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.7.0" and .databaseConnected and .tablesReady'
+          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.7.0" and .databaseConnected and .tablesReady and .swissTablesReady and .fibPayments == "disabled" and .fibPayout == "disabled"'

@@ -1,8 +1,207 @@
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,doc,getDoc,runTransaction,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);let user,code,off,timer,offset=0;const msg=t=>$('status').textContent=t;const options=(id,values,selected)=>{$(id).replaceChildren(...values.map(v=>new Option(v,v)));$(id).value=selected};options('capacity',Array.from({length:43},(_,i)=>i+2),44);options('wait',Array.from({length:18},(_,i)=>i+3),5);options('time',['1+0','3+0','3+2','5+0','5+3','10+0','10+5','15+10','30+0'],'10+5');function rounds(){const n=Number($('capacity').value);options('rounds',Array.from({length:Math.min(10,n-1)},(_,i)=>i+1),Math.min(6,n-1));$('games').textContent=Math.floor(n/2)+(n%2?' + 1 Bye':'');preview()}options('rest',[0,30,60,120,180,240,300],30);function preview(){const paid=$('kind').value==='preview';$('payment').hidden=!paid;$('createButton').disabled=paid;const total=Math.max(0,Number($('fee').value)||0)*Number($('capacity').value);const a=+$('first').value,b=+$('second').value,c=100-a-b;$('service').value=c;const fmt=n=>Math.round(n).toLocaleString('en-US')+' IQD';$('total').textContent=fmt(total);for(const [id,v] of [['first',a],['second',b],['service',c]]){$(id+'Label').textContent=v+'%';$(id+'Amount').textContent=fmt(total*v/100)}$('split').replaceChildren(...[a,b,c].map((v,i)=>{const el=document.createElement('div');el.style.width=v+'%';el.style.background=['#d4af37','#c5c8cf','#806a49'][i];return el}))}for(const id of ['first','second','service'])$(id).oninput=()=>{if(id==='first')$('second').value=Math.min(+$('second').value,85-+$('first').value);if(id==='second')$('first').value=Math.min(+$('first').value,85-+$('second').value);if(id==='service'){$('first').value=Math.min(+$('first').value,100-+$('service').value);$('second').value=100-+$('service').value-+$('first').value}preview()};$('kind').onchange=preview;$('fee').oninput=preview;rounds();$('capacity').onchange=rounds;const root=c=>doc(db,'swissLobby',c);function reset(){if(off)off();clearInterval(timer);code=null;$('lobby').hidden=true;$('setup').hidden=false}async function name(){try{const {readProfile}=await import('./hybrid-profile.js');const p=await readProfile(app,user);if(p?.displayName)return p.displayName.slice(0,50)}catch{}return (user.displayName||'Player').slice(0,50)}function show(c){reset();code=c;$('setup').hidden=true;$('lobby').hidden=false;$('code').textContent=c;off=onSnapshot(root(c),s=>{clearInterval(timer);const v=s.data();if(!v){reset();msg('ژوور نەدۆزرایەوە');return}const members=Object.values(v.members||{}),n=members.length;$('title').textContent=v.name;$('count').textContent=`${n} / ${v.capacity}`;$('progress').max=v.capacity;$('progress').value=n;$('members').replaceChildren();const host=v.host===user.uid;for(const [u,m] of Object.entries(v.members||{})){const li=document.createElement('li');li.textContent=m.name;if(host&&u!==user.uid){const b=document.createElement('button');b.textContent='Kick Out';b.onclick=()=>{if(confirm('یاریزان دەر بکەیت؟'))moderate(c,u,'kick')};li.append(b)}$('members').append(li)}if(host){for(const [u,m] of Object.entries(v.pending||{})){const li=document.createElement('li');li.textContent=m.name+' — Pending';for(const [action,label] of [['approve','Confirm'],['reject','Reject']]){const b=document.createElement('button');b.textContent=label;b.onclick=()=>moderate(c,u,action);li.append(b)}$('members').append(li)}}else if(!v.members?.[user.uid]){const li=document.createElement('li');li.textContent=v.removed?.[user.uid]?'ڕەت کرایەوە / دەرکرایت':'چاوەڕوانی Confirm';$('members').append(li)}function tick(){const left=Math.max(0,Math.ceil(((v.created?.toMillis()||Date.now())+v.wait*60000-Date.now()-offset)/1000));$('clock').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');$('ready').textContent=left?'چاوەڕوانی یاریزانەکان':n<2?'لانیکەم دوو یاریزان پێویستە':'کاتی چاوەڕوانی تەواوە — قۆناغی B پێویستە'}tick();timer=setInterval(tick,1000)},e=>msg(e.message))}function bind(id,fn){$(id).onsubmit=async e=>{e.preventDefault();const b=$(id).querySelector('button');b.disabled=true;try{await fn();msg('')}catch(e){msg(e.message)}finally{b.disabled=false}}}bind('create',async()=>{if($('kind').value!=='free')throw Error('FIB هێشتا چالاک نییە');const c='SH'+String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');const playerName=await name();await runTransaction(db,async tx=>{if((await tx.get(root(c))).exists())throw Error('Try again');tx.set(root(c),{host:user.uid,name:$('name').value.trim(),capacity:+$('capacity').value,wait:+$('wait').value,time:$('time').value,rounds:+$('rounds').value,rest:+$('rest').value,created:serverTimestamp(),pending:{},removed:{},members:{[user.uid]:{name:playerName}}});});show(c)});bind('join',async()=>{const c=$('joinCode').value.trim().toUpperCase();if(!/^SH[0-9]{6}$/.test(c))throw Error('کۆد هەڵەیە');const playerName=await name();await runTransaction(db,async tx=>{const s=await tx.get(root(c));if(!s.exists())throw Error('ژوور نەدۆزرایەوە');const v=s.data();if(v.removed?.[user.uid])throw Error('ڕێگەی بەشداری نییە');if(!v.members[user.uid]&&!v.pending?.[user.uid])tx.update(root(c),{pending:{...v.pending,[user.uid]:{name:playerName}}});});show(c)});$('copy').onclick=()=>navigator.clipboard.writeText(code).then(()=>msg('کۆپی کرا')).catch(e=>msg(e.message));$('leave').onclick=async()=>{try{await runTransaction(db,async tx=>{const d=root(code),s=await tx.get(d);if(!s.exists())return;const v=s.data();if(v.host===user.uid)return;const members={...v.members},pending={...v.pending};delete members[user.uid];delete pending[user.uid];tx.update(d,{members,pending});});reset()}catch(e){msg(e.message)}};onAuthStateChanged(auth,u=>{reset();user=u;$('content').hidden=!u||u.isAnonymous||!u.emailVerified;msg($('content').hidden?'بە ئەکاونتی پشتڕاستکراوە بچۆ ژوورەوە لە پرۆفایل':'')});
+import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=370';
 
-const incoming=new URLSearchParams(location.search).get("tournament");if(incoming&&/^SH[0-9]{6}$/.test(incoming))$("joinCode").value=incoming;$("share").onclick=async()=>{try{const url=new URL("index.html",location.href);url.searchParams.set("tournament",code);await navigator.clipboard.writeText(url.href);msg("لینک کۆپی کرا")}catch(e){msg(e.message)}};
+const range = (first, count) => Array.from({ length: count }, (_, i) => first + i);
+const options = (id, values, selected) => {
+  $(id).replaceChildren(...values.map(value => new Option(value, value)));
+  $(id).value = selected;
+};
+const msg = text => { $('status').textContent = text; };
+const codePattern = /^SH[0-9]{6}$/;
+const query = new URLSearchParams(location.search);
+let user, code, timer, snapshot, syncedAt;
+let generation = 0;
 
-async function moderate(c,u,action){try{await runTransaction(db,async tx=>{const d=root(c),s=await tx.get(d),v=s.data();if(!v||v.host!==user.uid||u===v.host)throw Error('Host only');const members={...v.members},pending={...v.pending},removed={...v.removed};if(action==='approve'){if(!pending[u])return;if(Object.keys(members).length>=v.capacity)throw Error('Room full');members[u]=pending[u];delete pending[u]}else if(action==='reject'||action==='kick'){delete pending[u];delete members[u];removed[u]=true}else return;tx.update(d,{members,pending,removed})})}catch(e){msg(e.message)}}
+options('capacity', range(2, 43), 44);
+options('wait', range(3, 18), 5);
+options('time', ['1+0', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'], '10+5');
+options('rest', [0, 30, 60, 120, 180, 240, 300], 30);
+function setRounds() {
+  const n = Number($('capacity').value);
+  options('rounds', range(1, Math.min(10, n - 1)), Math.min(6, n - 1));
+  $('games').textContent = Math.floor(n / 2) + (n % 2 ? ' + 1 Bye' : '');
+}
+$('capacity').onchange = setRounds;
+setRounds();
+
+function tournamentLink(id, page = 'tournament.html') {
+  const link = new URL(page, location.href);
+  link.searchParams.set('tournament', id);
+  return link;
+}
+function syncLocation(id) {
+  const link = new URL(location.href);
+  if (id) link.searchParams.set('tournament', id);
+  else link.searchParams.delete('tournament');
+  history.replaceState(null, '', link);
+}
+function reset() {
+  generation++;
+  clearTimeout(timer);
+  code = snapshot = null;
+  $('setup').hidden = false;
+  $('lobby').hidden = true;
+}
+const eventPath = (id, action) => '/events/' + id + (action ? '/' + action : '');
+
+async function act(id, action, input = {}) {
+  await swiss(eventPath(id, action), input);
+}
+function control(label, action, uid, id) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await act(id, action, { uid });
+      msg('');
+    } catch (error) {
+      msg(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+
+function setClock() {
+  if (!snapshot) return;
+  const ms = snapshot.readyAt === null ? null : snapshot.readyAt - snapshot.serverNow - (performance.now() - syncedAt);
+  $('clock').textContent = ms === null ? '' : clock(ms);
+}
+setInterval(setClock, 200);
+
+function render(event) {
+  const { phase, round, rounds, members = [], requests = [], assignment } = event;
+  const registration = phase === 'lobby';
+  const host = event.host === user.uid;
+  snapshot = event;
+  syncedAt = performance.now();
+  $('setup').hidden = true;
+  $('lobby').hidden = false;
+  $('title').textContent = event.name;
+  $('code').textContent = event.code;
+  $('count').textContent = event.approved ? members.length + ' / ' + event.capacity : '';
+  $('progress').hidden = !event.approved;
+  $('progress').max = event.capacity;
+  $('progress').value = members.length;
+  $('leave').textContent = registration && !host ? 'دەرچوون' : 'گەڕانەوە';
+  const state = {
+    lobby: 'چاوەڕوانی دەستپێک',
+    playing: 'خول ' + round + ' / ' + rounds,
+    rest: 'پشوو تا خولی ' + (round + 1),
+    finished: 'پاڵەوانیەتی تەواو بوو',
+    cancelled: 'پاڵەوانیەتی هەڵوەشایەوە. لانیکەم دوو یاریزان پێویستە.',
+  };
+  $('ready').textContent = event.removed ? 'داواکارییەکەت ڕەت کرایەوە' :
+    !event.approved ? (event.pending ? 'چاوەڕوانی پەسەندکردن' : 'تۆمارکردن داخراوە') :
+    state[phase] + (assignment?.bye ? ' · ئەم خولە Bye ـە و یەک خاڵت وەرگرت' : '');
+  $('members').replaceChildren();
+  for (const player of members) {
+    const li = document.createElement('li');
+    li.textContent = player.name + ' (' + player.rating + ')';
+    if (registration && host && player.uid !== user.uid) li.append(control('دەرکردن', 'kick', player.uid, event.code));
+    $('members').append(li);
+  }
+  for (const player of requests) {
+    const li = document.createElement('li');
+    li.textContent = player.name + ' · چاوەڕوانی پەسەندکردن';
+    li.append(control('پەسەندکردن', 'approve', player.uid, event.code), control('ڕەتکردنەوە', 'reject', player.uid, event.code));
+    $('members').append(li);
+  }
+  $('assignment').hidden = !assignment?.id;
+  if (assignment?.id) {
+    $('assignment').href = 'tournament-match.html?match=' + encodeURIComponent(assignment.id);
+    $('assignment').textContent = assignment.result ? 'بینینی ئەنجامی یاری' : 'بچۆ بۆ یاری';
+  }
+  $('scores').hidden = !event.standings;
+  $('winner').textContent = event.winner ? 'براوە · ' + members.find(p => p.uid === event.winner)?.name : '';
+  $('standings').replaceChildren(...(event.standings || []).map(player => {
+    const row = document.createElement('tr');
+    for (const key of ['rank', 'name', 'points', 'buchholz', 'byes']) {
+      row.insertCell().textContent = player[key];
+    }
+    return row;
+  }));
+  setClock();
+}
+
+function show(id) {
+  reset();
+  code = id;
+  $('joinCode').value = id;
+  $('legacy').href = tournamentLink(id, 'tournament-legacy.html');
+  const active = generation;
+  async function refresh() {
+    try {
+      const event = await swiss(eventPath(id));
+      if (active !== generation) return;
+      syncLocation(id);
+      render(event);
+      if (['finished', 'cancelled'].includes(event.phase) || event.removed) return;
+    } catch (error) {
+      if (active !== generation) return;
+      if (error.status === 404 && !snapshot) {
+        msg('');
+        return;
+      }
+      msg(error.message);
+    }
+    if (active === generation) timer = setTimeout(refresh, 2000);
+  }
+  refresh();
+}
+
+function bind(id, submit) {
+  $(id).onsubmit = async event => {
+    event.preventDefault();
+    const button = $(id).querySelector('button');
+    button.disabled = true;
+    try {
+      await submit();
+      msg('');
+    } catch (error) {
+      msg(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+bind('create', async () => {
+  const { code: id } = await swiss('/events', {
+    kind: 'free', name: $('name').value, capacity: +$('capacity').value,
+    wait: +$('wait').value, time: $('time').value, rounds: +$('rounds').value, rest: +$('rest').value,
+  });
+  show(id);
+});
+bind('join', async () => {
+  const id = $('joinCode').value.trim().toUpperCase();
+  if (!codePattern.test(id)) throw Error('کۆدی پاڵەوانیەتی هەڵەیە');
+  try {
+    await act(id, 'join');
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    location.href = tournamentLink(id, 'tournament-legacy.html');
+    return;
+  }
+  show(id);
+});
+$('copy').onclick = () => navigator.clipboard.writeText(code).then(() => msg('کۆد کۆپی کرا')).catch(error => msg(error.message));
+$('share').onclick = () => navigator.clipboard.writeText(tournamentLink(code).href).then(() => msg('لینک کۆپی کرا')).catch(error => msg(error.message));
+$('leave').onclick = async () => {
+  try {
+    if (snapshot.phase === 'lobby' && snapshot.host !== user.uid) await act(code, 'leave');
+    reset();
+    syncLocation(null);
+    msg('');
+  } catch (error) {
+    msg(error.message);
+  }
+};
+watchUser(account => {
+  reset();
+  user = account;
+  $('content').hidden = !user;
+  msg(user ? '' : signInMessage);
+  const incoming = query.get('tournament');
+  if (user && codePattern.test(incoming)) show(incoming);
+});
