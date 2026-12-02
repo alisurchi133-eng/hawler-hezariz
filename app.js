@@ -7,8 +7,8 @@ function pmTap(sq){
  if(pmMode()==='off'||S.g.game_over()||S.pending||(S.mode==='game'&&$('coach').value==='on'))return;
  const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const q=f+n,p=S.g.get(q);if(p&&p.color===player)own[q]=p;}
  for(const m of pmQueue){if(own[m.from]){own[m.to]=own[m.from];delete own[m.from];}}
- if(own[sq]){pmFrom=pmFrom===sq?null:sq;render();return;}
- if(!pmFrom)return;
+ if(own[sq]){if(pmFrom===sq){pmClear();render();return;}if(pmQueue.length&&pmMode()==='single'){pmClear();}pmFrom=sq;render();return;}
+ if(!pmFrom){if(pmQueue.length){pmClear();render();}return;}
  if(pmMode()==='single')pmQueue=[];
  if(pmQueue.length<5){let promotion='q';if(own[pmFrom]?.type==='p'&&/[18]$/.test(sq)){promotion=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(promotion))return;}pmQueue.push({from:pmFrom,to:sq,promotion});}
  pmFrom=null;render();
@@ -366,3 +366,6 @@ if(document.body.dataset.onlineKind==='friend' && invite){
  async function autoJoin(u){if(!valid||joining||joined)return;if(!u||u.isAnonymous){showLogin();return;}joining=true;try{await u.reload();if(!(await u.getIdTokenResult(true)).claims.email_verified){showLogin();status('ئیمەیڵەکەت پشتڕاست بکەرەوە و دوگمەی چوونە ژوور دابگرە.');return;} $('inviteCode').value=invite;status('چاوەڕوان بە، دەچیتە ژووری یاری…');await enter(false);joined=!!room;if(joined){$('accountPanel').open=false;$('shHome').prepend($('accountPanel'));}}catch(e){status(e.message);}finally{joining=false;}}
  if(valid){setupFirebase().then(()=>authSDK.onAuthStateChanged(authInstance,autoJoin)).catch(e=>status(e.message));}else status('لینکی یاری نادروستە');
 }
+
+// Shared board preferences
+(function(){const key='shaband-board-theme';function apply(v){document.documentElement.dataset.boardTheme=v;try{localStorage.setItem(key,v)}catch{}}let v='original';try{v=localStorage.getItem(key)||v}catch{}apply(v);const css=document.createElement('style');css.textContent='html[data-board-theme="green"] #bd .s.l{background:#eeeed2!important}html[data-board-theme="green"] #bd .s.d{background:#769656!important}html[data-board-theme="green"] #bd .s.lm{box-shadow:inset 0 0 0 100px #baca4480} @media(max-width:600px){#bd{width:min(100%,calc(100vw - 8px))!important;max-width:none!important;aspect-ratio:1;margin-inline:auto!important}}';document.head.append(css);document.addEventListener('DOMContentLoaded',()=>{const nav=document.querySelector('#shWork .navrow');if(!nav)return;const s=document.createElement('select');s.setAttribute('aria-label','Board theme');s.innerHTML='<option value="original">Board: Original</option><option value="green">Board: Green</option>';s.value=v;s.onchange=()=>apply(s.value);nav.append(s);});})();
