@@ -36,6 +36,12 @@ const body=await request.json(),players=body.players;
 if(!Array.isArray(players)||players.length<2||players.length>44||players.some(p=>!p||typeof p.uid!=="string"||!p.uid||p.uid.length>128||!Number.isFinite(p.rating)||p.rating<100||p.rating>4000)||new Set(players.map(p=>p.uid)).size!==players.length)return json({error:"Invalid players"},400);
 return json({preview:true,...pairSwiss(standings(players.map(p=>({uid:p.uid,rating:p.rating})),[]),1)});
 }
+if(url.pathname==="/api/swiss/standings"&&request.method==="POST"){
+try{await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+const {players,results}=await request.json();
+if(!Array.isArray(players)||players.length<2||players.length>44||!Array.isArray(results)||results.length>220||players.some(p=>!p||typeof p.uid!=="string"||!Number.isFinite(p.rating))||new Set(players.map(p=>p.uid)).size!==players.length)return json({error:"Invalid input"},400);
+try{return json({preview:true,standings:standings(players.map(p=>({uid:p.uid,rating:p.rating})),results)})}catch{return json({error:"Invalid results"},400)}
+}
 return json({error:"Endpoint not found"},404);
 }catch{return json({error:"Backend temporarily unavailable"},503)}
 }};
