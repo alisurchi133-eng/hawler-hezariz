@@ -1,4 +1,7 @@
 import {pairSwiss,standings} from "./swiss.mjs";
+import {planRound} from "./round-plan.mjs";
+import {initialMatch,matchAccess} from "./match-access.mjs";
+import {completeRound} from "./round-completion.mjs";
 const VERSION="3.5.7";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
@@ -41,6 +44,14 @@ try{await verifyToken(request,env)}catch{return json({error:"Authentication fail
 const {players,results}=await request.json();
 if(!Array.isArray(players)||players.length<2||players.length>44||!Array.isArray(results)||results.length>220||players.some(p=>!p||typeof p.uid!=="string"||!Number.isFinite(p.rating))||new Set(players.map(p=>p.uid)).size!==players.length)return json({error:"Invalid input"},400);
 try{return json({preview:true,standings:standings(players.map(p=>({uid:p.uid,rating:p.rating})),results)})}catch{return json({error:"Invalid results"},400)}
+}
+if(url.pathname==="/api/swiss/round-preview"&&request.method==="POST"){
+try{await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+try{
+const body=await request.json();
+const plan=planRound(body);
+return json({preview:true,plan,matches:plan.status==="ready"?plan.pairs.map(p=>initialMatch(p,body.time)):[]});
+}catch{return json({error:"Invalid round configuration"},400)}
 }
 return json({error:"Endpoint not found"},404);
 }catch{return json({error:"Backend temporarily unavailable"},503)}
