@@ -1,3 +1,4 @@
+import {pairSwiss,standings} from "./swiss.mjs";
 const VERSION="3.5.7";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
@@ -28,6 +29,12 @@ if(url.pathname==="/api/me"&&["GET","POST"].includes(request.method)){
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
 await env.DB.prepare("INSERT INTO players (uid, display_name, rating, games_played) VALUES (?, ?, 1200, 0) ON CONFLICT(uid) DO NOTHING").bind(user.uid,user.name).run();
 const player=await env.DB.prepare("SELECT uid, display_name, rating, games_played FROM players WHERE uid = ?").bind(user.uid).first();return json({authenticated:true,player});
+}
+if(url.pathname==="/api/swiss/preview"&&request.method==="POST"){
+let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+const body=await request.json(),players=body.players;
+if(!Array.isArray(players)||players.length<2||players.length>44||players.some(p=>!p||typeof p.uid!=="string"||!p.uid||p.uid.length>128||!Number.isFinite(p.rating)||p.rating<100||p.rating>4000)||new Set(players.map(p=>p.uid)).size!==players.length)return json({error:"Invalid players"},400);
+return json({preview:true,...pairSwiss(standings(players.map(p=>({uid:p.uid,rating:p.rating})),[]),1)});
 }
 return json({error:"Endpoint not found"},404);
 }catch{return json({error:"Backend temporarily unavailable"},503)}
