@@ -27,7 +27,7 @@ async function create(db, user, input, now) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
       !Number.isInteger(wait) || wait < 3 || wait > 20 ||
-      !Number.isInteger(rounds) || rounds < 1 || rounds > 10 || rounds >= capacity ||
+      !Number.isInteger(rounds) || rounds < 1 || rounds > 11 ||
       !restOptions.includes(rest)) return error('Invalid tournament settings');
   try {
     initialMatch({ white: 'w', black: 'b' }, time);
@@ -134,7 +134,6 @@ export async function advance(db, code, now = Date.now()) {
       if (now < event.due_at) return event;
       if (event.phase === 'lobby') {
         data.pending = [];
-        data.rounds = Math.min(data.rounds, data.members.length - 1);
         if (data.members.length < 2) {
           await setPhase(db, event, 'cancelled', null, { ...data, rounds: event.rounds });
           continue;
