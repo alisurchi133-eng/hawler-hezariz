@@ -107,6 +107,7 @@ function render(event) {
   for (const player of requests) {
     const li = document.createElement('li');
     li.textContent = player.name + ' · چاوەڕوانی پەسەندکردن';
+    if (player.paymentReference) li.textContent += ' | ' + player.paymentMethod + ': ' + player.paymentReference;
     li.append(control('پەسەندکردن', 'approve', player.uid, event.code), control('ڕەتکردنەوە', 'reject', player.uid, event.code));
     $('members').append(li);
   }
@@ -173,7 +174,7 @@ bind('create', async () => {
   const capacity = Number($('capacity').value), wait = Number($('wait').value), rounds = Number($('rounds').value), rest = Number($('rest').value);
   if (!Number.isInteger(capacity) || capacity < 2 || capacity > 44 || !Number.isInteger(wait) || wait < 3 || wait > 20 || !Number.isInteger(rounds) || rounds < 1 || rounds > 11 || ![0,30,60,120,180,240,300].includes(rest)) throw Error('تکایە ڕێکخستنەکان بپشکنە');
   const { code: id } = await swiss('/events', {
-    kind: 'free', name: $('name').value, capacity: +$('capacity').value,
+    kind: $('entryKind').value, payment: $('entryKind').value === 'paid' ? {fee:Number($('fee').value),qi:$('qi').value.trim(),fib:$('fib').value.trim(),terms:$('terms').value.trim()} : null, name: $('name').value, capacity: +$('capacity').value,
     wait: +$('wait').value, time: $('time').value, rounds: +$('rounds').value, rest: +$('rest').value,
   });
   show(id);
@@ -182,7 +183,19 @@ bind('join', async () => {
   const id = $('joinCode').value.trim().toUpperCase();
   if (!codePattern.test(id)) throw Error('کۆدی پاڵەوانیەتی هەڵەیە');
   try {
-    await act(id, 'join');
+    const entry = await swiss(eventPath(id, 'entry'));
+    if (entry.kind === 'paid') {
+      $('paymentJoin').hidden = false;
+      $('paymentInfo').textContent = entry.name + ' — ' + entry.payment.fee + ' IQD | Qi Card: ' + entry.payment.qi + ' | FIB: ' + entry.payment.fib + ' | ' + entry.payment.terms;
+      if ($('paymentJoin').dataset.code !== id) {
+        $('paymentJoin').dataset.code = id;
+        $('accepted').checked = false;
+        $('reference').value = '';
+        return;
+      }
+      if (!$('accepted').checked || !$('reference').value.trim()) throw Error('مەرجەکان پەسەند بکە و ژمارەی مامەڵە بنووسە');
+      await act(id, 'join', {accepted:true,method:$('method').value,reference:$('reference').value.trim()});
+    } else await act(id, 'join');
   } catch (error) {
     if (error.status !== 404) throw error;
     location.href = tournamentLink(id, 'tournament-legacy.html');
@@ -211,6 +224,8 @@ watchUser(async account => {
   if (codePattern.test(incoming)) $('legacy').href = tournamentLink(incoming, 'tournament-legacy.html');
   if (!user) return msg(signInMessage);
   const ready = await swissReady();
+  $('entryKind').querySelector('[value=paid]').disabled = user.uid !== 'kHg2ypHrxcc83bXX0awPMy8b10J3';
+  $('entryKind').onchange = () => { $('paidFields').hidden = $('entryKind').value !== 'paid'; };
   if (generation !== active) return;
   if (!ready) return msg('پاڵەوانیەتیی ئۆنلاین هێشتا بەردەست نییە. ژوورە کۆنەکان بەردەستن.');
   $('content').hidden = false;
