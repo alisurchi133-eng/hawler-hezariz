@@ -109,6 +109,18 @@ async function lobbyAction(db, event, user, action, input, now) {
   return changes(result) ? ok({ code: event.code }) : error('Lobby changed, please retry', 409);
 }
 
+async function markRefund(db,event,user,input,now) {
+  if (!user.isAdmin || event.host !== user.uid || event.kind !== 'paid') return error('Administrator required',403);
+  if (typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Refund transaction reference required');
+  const data=eventData(event);
+  const row=data.ledger.find(p=>p.uid===input.uid && p.status==='refund_review');
+  if (!row) return error('Refund review unavailable',409);
+  const ref=input.reference.trim().toUpperCase();
+  if(data.ledger.some(p=>p.refundReference===ref))return error('Duplicate refund reference',409);
+  row.status='refunded';row.refundReference=ref;row.refundedAt=now;row.updatedAt=now;
+  const result=await db.prepare('UPDATE swiss_events SET data=?, revision=revision+1 WHERE code=? AND revision=?').bind(JSON.stringify(data),event.code,event.revision).run();
+  return changes(result)?ok({code:event.code}):error('Tournament changed, retry',409);
+}
 async function saveGame(db, game, next, move, now) {
   const update = db.prepare(
     "UPDATE swiss_games SET data = ?, status = ?, deadline = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND status = 'active'",
@@ -264,6 +276,7 @@ export async function liveSwiss(request, db, user, path) {
     if (!event) return error('Tournament unavailable', 404);
     if (request.method === 'GET' && action === 'entry' && event.phase === 'lobby') return ok({name:event.name,kind:event.kind || 'free',payment:event.payment || null});
     if (request.method === 'GET' && action === undefined) return view(db, event, user);
+    if (request.method === 'POST' && action === 'refund') return markRefund(db,event,user,input,now);
     if (request.method === 'POST' && ['join', 'leave', 'approve', 'reject', 'kick'].includes(action)) {
       return lobbyAction(db, event, user, action, input, now);
     }
