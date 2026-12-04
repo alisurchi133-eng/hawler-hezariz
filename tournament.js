@@ -156,6 +156,26 @@ function show(id) {
   refresh();
 }
 
+async function compressReceipt(file) {
+  if (file.size > 25000000) throw Error('وێنەکە نابێت لە 25 MB زیاتر بێت');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('وێنەکە ناخوێندرێتەوە؛ JPG یان PNG بەکاربهێنە'));img.src=url;});
+    const canvas=document.createElement('canvas');
+    for (const edge of [1800,1500,1200,1000,800,640]) {
+      const scale=Math.min(1,edge/Math.max(img.naturalWidth,img.naturalHeight));
+      canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+      canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      for(const quality of [.85,.72,.60,.48]) {
+        const data=canvas.toDataURL('image/jpeg',quality);
+        if(data.startsWith('data:image/jpeg;base64,') && data.length<=173000)return data;
+      }
+    }
+    throw Error('وەسڵەکە زۆر گەورەیە؛ وێنەیەکی ڕوونتر و بچووکتر هەڵبژێرە');
+  } finally {URL.revokeObjectURL(url);}
+}
 function bind(id, submit) {
   $(id).onsubmit = async event => {
     event.preventDefault();
@@ -187,17 +207,18 @@ bind('join', async () => {
     const entry = await swiss(eventPath(id, 'entry'));
     if (entry.kind === 'paid') {
       $('paymentJoin').hidden = false;
-      $('paymentInfo').textContent = entry.name + ' — ' + entry.payment.fee + ' IQD | Qi Card: ' + entry.payment.qi + ' | FIB: ' + entry.payment.fib + ' | ' + entry.payment.terms;
+      $('paymentInfo').textContent = entry.name + '\n' + entry.payment.fee + ' IQD\nQi Card: ' + entry.payment.qi + '\nFIB: ' + entry.payment.fib + '\n' + entry.payment.terms;
       if ($('paymentJoin').dataset.code !== id) {
         $('paymentJoin').dataset.code = id;
         $('accepted').checked = false;
         $('reference').value = '';
+        $('receipt').value = '';
         return;
       }
       if (!$('accepted').checked || !$('reference').value.trim()) throw Error('مەرجەکان پەسەند بکە و ژمارەی مامەڵە بنووسە');
       const file = $('receipt').files[0];
-      if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 130000) throw Error('وەسڵی وێنەیی تا 130 KB بار بکە');
-      const receipt = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
+      if (!file) throw Error('تکایە وێنەی وەسڵ هەڵبژێرە');
+      const receipt = await compressReceipt(file);
       await act(id, 'join', {accepted:true,method:$('method').value,reference:$('reference').value.trim(),receipt});
     } else await act(id, 'join');
   } catch (error) {
