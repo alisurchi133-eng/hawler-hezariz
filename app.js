@@ -1,6 +1,6 @@
 
 let pmQueue=[],pmFrom=null;
-function pmMode(){try{return localStorage.getItem('shaband-premove')||'off'}catch{return 'off'}}
+function pmMode(){try{return localStorage.getItem('shaband-premove')||'single'}catch{return 'single'}}
 function pmClear(){pmQueue=[];pmFrom=null}
 function pmTap(sq){
  const player=S.mode==='online'?side:S.side;
