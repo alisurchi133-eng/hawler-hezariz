@@ -1,7 +1,7 @@
 import {standings} from './swiss.mjs';
 import {roundResults} from './match-result.mjs';
 export function completeRound({players,previousResults,matches,currentRound,totalRounds,restSeconds},now=Date.now()){
- if(!Number.isInteger(currentRound)||currentRound<1||!Number.isInteger(totalRounds)||currentRound>totalRounds||totalRounds>10)throw Error('Invalid round');
+ if(!Number.isInteger(currentRound)||currentRound<1||!Number.isInteger(totalRounds)||currentRound>totalRounds||totalRounds>11)throw Error('Invalid round');
  if(![0,30,60,120,180,240,300].includes(restSeconds))throw Error('Invalid rest');
  if(!Array.isArray(players)||players.length<2||players.length>44||new Set(players.map(p=>p.uid)).size!==players.length)throw Error('Invalid roster');
  if(matches.some(m=>m.status!=='finished'))return {status:'playing'};
