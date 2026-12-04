@@ -10,7 +10,7 @@
     <div id="board"></div>
     <div class="line"><div><strong id="bottomName"></strong><small id="bottomColor"></small></div><span class="clock" id="bottomClock"></span></div>
     <div class="promotion" id="promotion" hidden aria-label="هەڵبژاردنی پارچە"></div>
-    <div class="actions">
+    <div class="actions"><label>Pre-move <select id="pmMode"><option value="single">On</option><option value="multiple">On (1 move)</option><option value="off">Off</option></select></label><button id="pmClear">× Pre-move</button>
       <button id="flip">گۆڕینی لا</button>
       <button id="draw">داوای یەکسانی</button>
       <button id="resign">وازهێنان</button>
@@ -20,5 +20,5 @@
   <p id="status" role="status">چاوەڕوان بە…</p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script type="module" src="tournament-match.js?v=376"></script>
+<script type="module" src="tournament-match.js?v=377"></script>
 </html>
