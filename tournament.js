@@ -81,6 +81,7 @@ function render(event) {
   $('setup').hidden = true;
   $('lobby').hidden = false;
   $('title').textContent = event.name;
+  $('prizeSummary').textContent=event.prizes?prizeKeys.map((k,i)=>prizeNames[i]+': '+event.prizes[k]+'%').join(' | '):'';
   $('code').textContent = event.code;
   $('count').textContent = event.approved ? members.length + ' / ' + event.capacity : '';
   $('progress').hidden = !event.approved;
@@ -206,11 +207,19 @@ function bind(id, submit) {
     }
   };
 }
+const prizeKeys=['first','second','third','women','service'];
+const prizeNames=['یەکەم','دووەم','سێیەم','کچان','شابەند'];
+const readPrizes=()=>Object.fromEntries(prizeKeys.map(k=>[k,Number($('prize-'+k).value)]));
+function prizeSum(){ $('prizeSum').textContent='کۆی ڕێژەکان: '+Object.values(readPrizes()).reduce((a,b)=>a+b,0)+'%'; }
+for(const k of prizeKeys)$('prize-'+k).addEventListener('input',prizeSum);
+prizeSum();
 bind('create', async () => {
+  const prizes=readPrizes();
+  if($('entryKind').value==='paid' && (!$('organizerAccepted').checked || prizes.service<15 || Object.values(prizes).some(n=>!Number.isInteger(n)||n<0||n>100) || Object.values(prizes).reduce((a,b)=>a+b,0)!==100))throw Error('مەرجەکان پەسەند بکە؛ کۆی خەڵاتەکان ١٠٠٪ و شابەند لانیکەم ١٥٪');
   const capacity = Number($('capacity').value), wait = Number($('wait').value), rounds = Number($('rounds').value), rest = Number($('rest').value);
   if (!Number.isInteger(capacity) || capacity < 2 || capacity > 44 || !Number.isInteger(wait) || wait < 3 || wait > ($('entryKind').value === 'paid' ? 1440 : 20) || !Number.isInteger(rounds) || rounds < 1 || rounds > 11 || ![0,30,60,120,180,240,300].includes(rest)) throw Error('تکایە ڕێکخستنەکان بپشکنە');
   const { code: id } = await swiss('/events', {
-    kind: $('entryKind').value, payment: $('entryKind').value === 'paid' ? {fee:Number($('fee').value),qi:$('qi').value.trim(),fib:$('fib').value.trim(),terms:$('terms').value.trim()} : null, name: $('name').value, capacity: +$('capacity').value,
+    organizerAccepted:$('organizerAccepted').checked, kind: $('entryKind').value, payment: $('entryKind').value === 'paid' ? {prizes,fee:Number($('fee').value),qi:$('qi').value.trim(),fib:$('fib').value.trim(),terms:$('terms').value.trim()} : null, name: $('name').value, capacity: +$('capacity').value,
     wait: +$('wait').value, time: $('time').value, rounds: +$('rounds').value, rest: +$('rest').value,
   });
   show(id);
@@ -255,6 +264,7 @@ $('leave').onclick = async () => {
     msg(error.message);
   }
 };
+$('loadActivity').onclick=async()=>{try{const {events}=await swiss('/organizer-events');$('activityRows').replaceChildren();for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');$('activityRows').append(li);}}catch(e){msg(e.message);}};
 watchUser(async account => {
   reset();
   const active = generation;
@@ -264,6 +274,7 @@ watchUser(async account => {
   if (codePattern.test(incoming)) $('legacy').href = tournamentLink(incoming, 'tournament-legacy.html');
   if (!user) return msg(signInMessage);
   const ready = await swissReady();
+  $('adminActivity').hidden=user.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3';
   $('entryKind').querySelector('[value=paid]').disabled = user.uid !== 'kHg2ypHrxcc83bXX0awPMy8b10J3';
   $('entryKind').onchange = () => {
     const paid=$('entryKind').value==='paid';
