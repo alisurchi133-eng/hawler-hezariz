@@ -108,6 +108,7 @@ function render(event) {
     const li = document.createElement('li');
     li.textContent = player.name + ' · چاوەڕوانی پەسەندکردن';
     if (player.paymentReference) li.textContent += ' | ' + player.paymentMethod + ': ' + player.paymentReference;
+    if (player.receipt && /^data:image\/(jpeg|png|webp);base64,/.test(player.receipt)) { const img=document.createElement('img');img.src=player.receipt;img.alt='وەسڵ';img.style.cssText='display:block;max-width:100%;max-height:220px';li.append(img); }
     li.append(control('پەسەندکردن', 'approve', player.uid, event.code), control('ڕەتکردنەوە', 'reject', player.uid, event.code));
     $('members').append(li);
   }
@@ -194,7 +195,10 @@ bind('join', async () => {
         return;
       }
       if (!$('accepted').checked || !$('reference').value.trim()) throw Error('مەرجەکان پەسەند بکە و ژمارەی مامەڵە بنووسە');
-      await act(id, 'join', {accepted:true,method:$('method').value,reference:$('reference').value.trim()});
+      const file = $('receipt').files[0];
+      if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 130000) throw Error('وەسڵی وێنەیی تا 130 KB بار بکە');
+      const receipt = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
+      await act(id, 'join', {accepted:true,method:$('method').value,reference:$('reference').value.trim(),receipt});
     } else await act(id, 'join');
   } catch (error) {
     if (error.status !== 404) throw error;
