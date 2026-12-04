@@ -2,6 +2,12 @@ import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v
 
 const id = new URLSearchParams(location.search).get('match');
 const path = '/games/' + encodeURIComponent(id);
+const theme = $('theme');
+try { theme.value = localStorage.getItem('shaband-board-theme') || 'green'; } catch {}
+if (!theme.value) theme.value = 'green';
+function applyTheme() { document.documentElement.dataset.boardTheme = theme.value; try { localStorage.setItem('shaband-board-theme', theme.value); } catch {} }
+theme.onchange = applyTheme;
+applyTheme();
 const names = { w: 'سپی', b: 'ڕەش' };
 const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
 let state, syncedAt, board, selected, promotion, flipped, busy, timer;
@@ -38,8 +44,12 @@ function renderBoard() {
     button.className = (row + file) % 2 ? 'dark' : 'light';
     button.setAttribute('aria-label', square);
     if (piece) {
-      button.textContent = glyphs[piece.type];
-      if (piece.color === 'w') button.classList.add('white');
+      const img = document.createElement('img');
+      img.src = 'https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg';
+      img.alt = piece.color + piece.type;
+      img.draggable = false;
+      img.onerror = () => { img.remove(); button.textContent = glyphs[piece.type]; if (piece.color === 'w') button.classList.add('white'); };
+      button.append(img);
     }
     if (square === selected) button.classList.add('selected');
     const moves = targets.filter(move => move.to === square);
@@ -117,6 +127,10 @@ function apply(next) {
   if (changed) renderBoard();
   renderStatus();
   renderClocks();
+  if (state.status === 'finished') {
+    const destination = $('next').href;
+    setTimeout(() => { if (state?.status === 'finished') location.replace(destination); }, 2500);
+  }
 }
 
 async function submit(action, input = {}) {
