@@ -25,6 +25,11 @@ async function create(db, user, input, now) {
   const { name, capacity, wait, time, rounds, rest, kind } = input;
   if (!['free','paid'].includes(kind)) return error('Invalid entry type');
   const payment = kind === 'paid' ? input.payment : null;
+  if (payment) {
+    const keys=['first','second','third','women','service'];
+    const prizes=payment.prizes;
+    if(input.organizerAccepted!==true || !prizes || !keys.every(k=>Number.isInteger(prizes[k]) && prizes[k]>=0 && prizes[k]<=100) || prizes.service<15 || keys.reduce((n,k)=>n+prizes[k],0)!==100) return error('Accept organizer terms and allocate 100% including at least 15% service fee');
+  }
   if (kind === 'paid' && (!user.isAdmin || !payment || !Number.isSafeInteger(payment.fee) || payment.fee < 1 || payment.fee > 1000000 || typeof payment.terms !== 'string' || !payment.terms.trim() || payment.terms.length > 2000 || !['qi','fib'].every(k => typeof payment[k] === 'string' && /^[0-9+ -]{5,30}$/.test(payment[k])))) return error('Invalid payment configuration or administrator required');
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
@@ -237,7 +242,7 @@ async function view(db, event, user) {
   const removed = event.removed.includes(user.uid);
   if (!approved && !pending && !removed) return error('Tournament unavailable', 404);
   const { code, name, host, capacity, time, rounds, round, phase, winner } = event;
-  const data = { code, name, host, capacity, time, rounds, round, phase, winner, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
+  const data = { code, name, host, capacity, time, rounds, round, phase, winner, prizes:event.payment?.prizes || null, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
   if (!approved) return ok(data);
   data.members = event.members.map(({paymentReference, paymentMethod, receipt, ...p}) => p);
   if (host === user.uid && (event.kind !== 'paid' || user.isAdmin)) data.requests = event.pending;
@@ -269,6 +274,11 @@ export async function liveSwiss(request, db, user, path) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return error('Invalid JSON');
   const [resource, id, action, extra] = path.slice(1).split('/');
   if (extra !== undefined) return error('Endpoint not found', 404);
+  if (resource === 'organizer-events' && request.method==='GET' && id===undefined) {
+    if(!user.isAdmin)return error('Administrator required',403);
+    const {results}=await db.prepare("SELECT code,phase,due_at,json_extract(data,'$.name') AS name,json_extract(data,'$.host') AS host,json_extract(data,'$.kind') AS kind,json_extract(data,'$.payment.prizes') AS prizes FROM swiss_events ORDER BY rowid DESC LIMIT 100").all();
+    return ok({events:results});
+  }
   if (resource === 'events') {
     if (request.method === 'POST' && id === undefined) return create(db, user, input, now);
     if (!codePattern.test(id)) return error('Tournament unavailable', 404);
