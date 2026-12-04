@@ -113,6 +113,7 @@ function render(event) {
     $('assignment').href = 'tournament-match.html?match=' + encodeURIComponent(assignment.id);
     $('assignment').textContent = assignment.result ? 'بینینی ئەنجامی یاری' : 'بچۆ بۆ یاری';
   }
+  if (phase === 'playing' && event.approved && assignment?.id && !assignment.result && !assignment.bye) { location.replace($('assignment').href); return; }
   $('scores').hidden = !event.standings;
   $('winner').textContent = event.winner ? 'براوە · ' + members.find(p => p.uid === event.winner)?.name : '';
   $('standings').replaceChildren(...(event.standings || []).map(player => {
