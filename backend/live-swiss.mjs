@@ -27,7 +27,7 @@ async function create(db, user, input, now) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
       !Number.isInteger(wait) || wait < 3 || wait > 20 ||
-      !Number.isInteger(rounds) || rounds < 1 || rounds > 11 ||
+      !Number.isInteger(rounds) || rounds < 1 || rounds > Math.min(11, capacity % 2 ? capacity : capacity - 1) ||
       !restOptions.includes(rest)) return error('Invalid tournament settings');
   try {
     initialMatch({ white: 'w', black: 'b' }, time);
