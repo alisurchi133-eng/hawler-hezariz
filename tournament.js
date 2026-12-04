@@ -107,6 +107,18 @@ function render(event) {
   $('paymentRequests').replaceChildren();
   $('requestPanel').hidden = !host || !registration;
   $('requestCount').textContent = String(requests.length);
+  const ledger=event.paymentLedger;
+  $('ledgerPanel').hidden=!host || !Array.isArray(ledger);
+  $('ledgerRows').replaceChildren();
+  if(Array.isArray(ledger)){
+    $('approvedTotal').textContent=Number(event.approvedTotal||0).toLocaleString()+' IQD';
+    const labels={pending:'چاوەڕوان',approved:'پەسەندکراو',refund_review:'پشکنینی گەڕاندنەوەی پارە',refunded:'گەڕێندراوەتەوە'};
+    for(const p of ledger){
+      const tr=document.createElement('tr');
+      for(const v of [p.name||p.uid,p.method,p.reference,Number(p.fee).toLocaleString(),labels[p.status]||p.status])tr.insertCell().textContent=v;
+      $('ledgerRows').append(tr);
+    }
+  }
   for (const player of requests) {
     const li = document.createElement('li');
     li.textContent = (player.name || player.uid) + ' · چاوەڕوانی پەسەندکردن';
@@ -196,7 +208,7 @@ function bind(id, submit) {
 }
 bind('create', async () => {
   const capacity = Number($('capacity').value), wait = Number($('wait').value), rounds = Number($('rounds').value), rest = Number($('rest').value);
-  if (!Number.isInteger(capacity) || capacity < 2 || capacity > 44 || !Number.isInteger(wait) || wait < 3 || wait > 20 || !Number.isInteger(rounds) || rounds < 1 || rounds > 11 || ![0,30,60,120,180,240,300].includes(rest)) throw Error('تکایە ڕێکخستنەکان بپشکنە');
+  if (!Number.isInteger(capacity) || capacity < 2 || capacity > 44 || !Number.isInteger(wait) || wait < 3 || wait > ($('entryKind').value === 'paid' ? 1440 : 20) || !Number.isInteger(rounds) || rounds < 1 || rounds > 11 || ![0,30,60,120,180,240,300].includes(rest)) throw Error('تکایە ڕێکخستنەکان بپشکنە');
   const { code: id } = await swiss('/events', {
     kind: $('entryKind').value, payment: $('entryKind').value === 'paid' ? {fee:Number($('fee').value),qi:$('qi').value.trim(),fib:$('fib').value.trim(),terms:$('terms').value.trim()} : null, name: $('name').value, capacity: +$('capacity').value,
     wait: +$('wait').value, time: $('time').value, rounds: +$('rounds').value, rest: +$('rest').value,
@@ -253,7 +265,11 @@ watchUser(async account => {
   if (!user) return msg(signInMessage);
   const ready = await swissReady();
   $('entryKind').querySelector('[value=paid]').disabled = user.uid !== 'kHg2ypHrxcc83bXX0awPMy8b10J3';
-  $('entryKind').onchange = () => { $('paidFields').hidden = $('entryKind').value !== 'paid'; };
+  $('entryKind').onchange = () => {
+    const paid=$('entryKind').value==='paid';
+    $('paidFields').hidden=!paid;
+    options('wait',paid?[...range(3,18),30,60,120,180,360,720,1440]:range(3,18),paid?60:5);
+  };
   if (generation !== active) return;
   if (!ready) return msg('پاڵەوانیەتیی ئۆنلاین هێشتا بەردەست نییە. ژوورە کۆنەکان بەردەستن.');
   $('content').hidden = false;
