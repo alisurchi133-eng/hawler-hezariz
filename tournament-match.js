@@ -12,6 +12,7 @@ const names = { w: 'سپی', b: 'ڕەش' };
 const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
 let state, syncedAt, board, selected, promotion, flipped, busy, timer;
 let generation = 0;
+let moveError = '';
 let queued = null, pmFrom = null;
 const pmMode = $('pmMode');
 try { pmMode.value = localStorage.getItem('shaband-premove') || 'single'; } catch {}
@@ -56,6 +57,8 @@ function renderBoard() {
     const piece = board.get(square);
     const button = document.createElement('button');
     button.className = (row + file) % 2 ? 'dark' : 'light';
+    button.type = 'button';
+    button.dataset.square = square;
     button.setAttribute('aria-label', square);
     if (piece) {
       const img = document.createElement('img');
@@ -81,15 +84,17 @@ function renderBoard() {
         } else clearPM();
         renderBoard(); return;
       }
-      if (moves.some(move => move.promotion)) {
-        promotion = moves;
+      moveError = '';
+      const legalMoves = selected ? board.moves({square:selected,verbose:true}).filter(m=>m.to===square) : [];
+      if (legalMoves.some(move => move.promotion)) {
+        promotion = legalMoves;
         renderPromotion();
-      } else if (moves.length) {
+      } else if (legalMoves.length) {
         submit('move', { from: selected, to: square, ply: state.ply });
       } else {
         selected = piece?.color === state.color && square !== selected ? square : null;
       }
-      renderBoard();
+      if (!busy) renderBoard();
     };
     squares.push(button);
   }
@@ -128,7 +133,7 @@ function renderStatus() {
   $('next').hidden = !finished;
   message(finished ? results[state.result] + ' · ' + reasons[state.reason] :
     (state.color === state.turn ? 'نۆرەی تۆیە' : 'نۆرەی یاریزانی بەرامبەرە') +
-    (board.in_check() ? ' · شاپەنگ' : '') + (state.drawOffer === state.color ? ' · داوای یەکسانی نێردرا' : ''));
+    (moveError ? ' · ' + moveError : '') + (board.in_check() ? ' · شاپەنگ' : '') + (state.drawOffer === state.color ? ' · داوای یەکسانی نێردرا' : ''));
 }
 
 function apply(next) {
@@ -170,9 +175,11 @@ async function submit(action, input = {}) {
   let failure;
   try {
     const next = await swiss(path + '/' + action, input);
+    moveError = '';
     if (active === generation) apply(next);
   } catch (error) {
     failure = error.message;
+    moveError = failure;
   } finally {
     if (active === generation) {
       busy = false;
@@ -191,6 +198,7 @@ watchUser(user => {
   const active = ++generation;
   clearTimeout(timer);
   state = null;
+  moveError = '';
   clearPM();
   busy = false;
   $('match').hidden = true;
