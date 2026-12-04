@@ -17,7 +17,7 @@ options('time', ['1+0', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30
 options('rest', [0, 30, 60, 120, 180, 240, 300], 30);
 function setRounds() {
   const n = Number($('capacity').value);
-  options('rounds', range(1, Math.min(10, n - 1)), Math.min(6, n - 1));
+  options('rounds', [1,3,5,7,9,11], Number($('rounds').value)||3);
   $('games').textContent = Math.floor(n / 2) + (n % 2 ? ' + 1 Bye' : '');
 }
 $('capacity').onchange = setRounds;
