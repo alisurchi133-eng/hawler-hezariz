@@ -23,7 +23,9 @@ const getGame = async (db, id) => decode(await db.prepare('SELECT * FROM swiss_g
 
 async function create(db, user, input, now) {
   const { name, capacity, wait, time, rounds, rest, kind } = input;
-  if (kind !== 'free') return error('Paid tournaments are disabled');
+  if (!['free','paid'].includes(kind)) return error('Invalid entry type');
+  const payment = kind === 'paid' ? input.payment : null;
+  if (kind === 'paid' && (!user.isAdmin || !payment || !Number.isSafeInteger(payment.fee) || payment.fee < 1 || payment.fee > 1000000 || typeof payment.terms !== 'string' || !payment.terms.trim() || payment.terms.length > 2000 || !['qi','fib'].every(k => typeof payment[k] === 'string' && /^[0-9+ -]{5,30}$/.test(payment[k])))) return error('Invalid payment configuration or administrator required');
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
       !Number.isInteger(wait) || wait < 3 || wait > 20 ||
@@ -35,7 +37,7 @@ async function create(db, user, input, now) {
     return error('Invalid time control');
   }
   const data = {
-    name: name.trim(), host: user.uid, capacity, time, rounds, rest,
+    name: name.trim(), host: user.uid, capacity, time, rounds, rest, kind, payment,
     members: [await player(db, user)], pending: [], removed: [], winner: null,
   };
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -54,8 +56,8 @@ async function player(db, user) {
 }
 
 function eventData(event) {
-  const { name, host, capacity, time, rounds, rest, members, pending, removed, winner } = event;
-  return { name, host, capacity, time, rounds, rest, members, pending, removed, winner };
+  const { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner } = event;
+  return { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner };
 }
 
 async function lobbyAction(db, event, user, action, input, now) {
@@ -67,14 +69,21 @@ async function lobbyAction(db, event, user, action, input, now) {
     if (data.removed.includes(uid)) return error('Entry was declined', 403);
     if (data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
     if (data.members.length >= data.capacity || data.pending.length >= 44) return error('Lobby is full', 409);
-    data.pending.push(await player(db, user));
+    const candidate = await player(db, user);
+    if (data.kind === 'paid') {
+      if (input.accepted !== true || !['qi','fib'].includes(input.method) || typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Payment reference and accepted terms required');
+      if (data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
+      candidate.paymentMethod = input.method;
+      candidate.paymentReference = input.reference;
+    }
+    data.pending.push(candidate);
   } else if (action === 'leave') {
     if (data.host === uid) return error('The host cannot leave the lobby', 409);
     if (!member(event, uid) && !data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
     data.members = data.members.filter(p => p.uid !== uid);
     data.pending = data.pending.filter(p => p.uid !== uid);
   } else {
-    if (data.host !== uid || input.uid === uid) return error('Host only', 403);
+    if (data.host !== uid || (data.kind === 'paid' && !user.isAdmin) || input.uid === uid) return error('Host only', 403);
     const candidate = data.pending.find(p => p.uid === input.uid);
     if (action === 'kick' ? !member(event, input.uid) : !candidate) return error('Player unavailable', 409);
     if (action === 'approve') {
@@ -209,8 +218,8 @@ async function view(db, event, user) {
   const { code, name, host, capacity, time, rounds, round, phase, winner } = event;
   const data = { code, name, host, capacity, time, rounds, round, phase, winner, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
   if (!approved) return ok(data);
-  data.members = event.members;
-  if (host === user.uid) data.requests = event.pending;
+  data.members = event.members.map(({paymentReference, paymentMethod, ...p}) => p);
+  if (host === user.uid && (event.kind !== 'paid' || user.isAdmin)) data.requests = event.pending;
   if (!round) return ok(data);
 
   const games = await gamesFor(db, code, round);
@@ -242,6 +251,7 @@ export async function liveSwiss(request, db, user, path) {
     if (!codePattern.test(id)) return error('Tournament unavailable', 404);
     const event = await advance(db, id, now);
     if (!event) return error('Tournament unavailable', 404);
+    if (request.method === 'GET' && action === 'entry' && event.phase === 'lobby') return ok({name:event.name,kind:event.kind || 'free',payment:event.payment || null});
     if (request.method === 'GET' && action === undefined) return view(db, event, user);
     if (request.method === 'POST' && ['join', 'leave', 'approve', 'reject', 'kick'].includes(action)) {
       return lobbyAction(db, event, user, action, input, now);
