@@ -73,6 +73,8 @@ async function lobbyAction(db, event, user, action, input, now) {
     if (data.kind === 'paid') {
       if (input.accepted !== true || !['qi','fib'].includes(input.method) || typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Payment reference and accepted terms required');
       if (data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
+      if (typeof input.receipt !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.receipt) || input.receipt.length > 180000) return error('Receipt image required (maximum 130 KB)');
+      candidate.receipt = input.receipt;
       candidate.paymentMethod = input.method;
       candidate.paymentReference = input.reference;
     }
@@ -88,7 +90,8 @@ async function lobbyAction(db, event, user, action, input, now) {
     if (action === 'kick' ? !member(event, input.uid) : !candidate) return error('Player unavailable', 409);
     if (action === 'approve') {
       if (data.members.length >= data.capacity) return error('Lobby is full', 409);
-      data.members.push(candidate);
+      const {receipt, ...approvedCandidate} = candidate;
+      data.members.push(approvedCandidate);
     } else {
       data.members = data.members.filter(p => p.uid !== input.uid);
       data.removed.push(input.uid);
@@ -218,7 +221,7 @@ async function view(db, event, user) {
   const { code, name, host, capacity, time, rounds, round, phase, winner } = event;
   const data = { code, name, host, capacity, time, rounds, round, phase, winner, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
   if (!approved) return ok(data);
-  data.members = event.members.map(({paymentReference, paymentMethod, ...p}) => p);
+  data.members = event.members.map(({paymentReference, paymentMethod, receipt, ...p}) => p);
   if (host === user.uid && (event.kind !== 'paid' || user.isAdmin)) data.requests = event.pending;
   if (!round) return ok(data);
 
