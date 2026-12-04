@@ -28,7 +28,7 @@ const keys=await signingKeys(),jwk=keys.find(k=>k.kid===header.kid);if(!jwk)thro
 const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
 if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
 if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
-return {uid:payload.sub,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
+return {uid:payload.sub,isAdmin:payload.sub===env.PAYMENT_ADMIN_UID,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
 }
 export default {
 async scheduled(_event,env,ctx){ctx.waitUntil(advanceScheduled(env.DB));},
