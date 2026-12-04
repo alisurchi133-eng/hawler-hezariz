@@ -17,7 +17,9 @@ options('time', ['1+0', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30
 options('rest', [0, 30, 60, 120, 180, 240, 300], 30);
 function setRounds() {
   const n = Number($('capacity').value);
-  options('rounds', [1,3,5,7,9,11], Number($('rounds').value)||3);
+  const allowed = [1,3,5,7,9,11].filter(r => r <= (n % 2 ? n : n - 1));
+  const previous = Number($('rounds').value) || 3;
+  options('rounds', allowed, allowed.includes(previous) ? previous : allowed[allowed.length - 1]);
   $('games').textContent = Math.floor(n / 2) + (n % 2 ? ' + 1 Bye' : '');
 }
 $('capacity').onchange = setRounds;
@@ -168,6 +170,8 @@ function bind(id, submit) {
   };
 }
 bind('create', async () => {
+  const capacity = Number($('capacity').value), wait = Number($('wait').value), rounds = Number($('rounds').value), rest = Number($('rest').value);
+  if (!Number.isInteger(capacity) || capacity < 2 || capacity > 44 || !Number.isInteger(wait) || wait < 3 || wait > 20 || !Number.isInteger(rounds) || rounds < 1 || rounds > 11 || ![0,30,60,120,180,240,300].includes(rest)) throw Error('تکایە ڕێکخستنەکان بپشکنە');
   const { code: id } = await swiss('/events', {
     kind: 'free', name: $('name').value, capacity: +$('capacity').value,
     wait: +$('wait').value, time: $('time').value, rounds: +$('rounds').value, rest: +$('rest').value,
