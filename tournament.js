@@ -104,13 +104,16 @@ function render(event) {
     if (registration && host && player.uid !== user.uid) li.append(control('دەرکردن', 'kick', player.uid, event.code));
     $('members').append(li);
   }
+  $('paymentRequests').replaceChildren();
+  $('requestPanel').hidden = !host || !registration;
+  $('requestCount').textContent = String(requests.length);
   for (const player of requests) {
     const li = document.createElement('li');
-    li.textContent = player.name + ' · چاوەڕوانی پەسەندکردن';
+    li.textContent = (player.name || player.uid) + ' · چاوەڕوانی پەسەندکردن';
     if (player.paymentReference) li.textContent += ' | ' + player.paymentMethod + ': ' + player.paymentReference;
-    if (player.receipt && /^data:image\/(jpeg|png|webp);base64,/.test(player.receipt)) { const img=document.createElement('img');img.src=player.receipt;img.alt='وەسڵ';img.style.cssText='display:block;max-width:100%;max-height:220px';li.append(img); }
+    if (player.receipt && /^data:image\/(jpeg|png|webp);base64,/.test(player.receipt)) { const img=document.createElement('img');img.src=player.receipt;img.alt='وەسڵ';img.style.cssText='display:block;max-width:100%;max-height:220px;cursor:zoom-in';img.tabIndex=0;const zoom=()=>{$('receiptFull').src=player.receipt;$('receiptDialog').showModal();};img.onclick=zoom;img.onkeydown=e=>{if(e.key==='Enter')zoom();};li.append(img); }
     li.append(control('پەسەندکردن', 'approve', player.uid, event.code), control('ڕەتکردنەوە', 'reject', player.uid, event.code));
-    $('members').append(li);
+    $('paymentRequests').append(li);
   }
   $('assignment').hidden = !assignment?.id;
   if (assignment?.id) {
