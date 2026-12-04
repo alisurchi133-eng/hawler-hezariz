@@ -28,7 +28,7 @@ async function create(db, user, input, now) {
   if (kind === 'paid' && (!user.isAdmin || !payment || !Number.isSafeInteger(payment.fee) || payment.fee < 1 || payment.fee > 1000000 || typeof payment.terms !== 'string' || !payment.terms.trim() || payment.terms.length > 2000 || !['qi','fib'].every(k => typeof payment[k] === 'string' && /^[0-9+ -]{5,30}$/.test(payment[k])))) return error('Invalid payment configuration or administrator required');
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
-      !Number.isInteger(wait) || wait < 3 || wait > 20 ||
+      !Number.isInteger(wait) || wait < 3 || wait > (kind === 'paid' ? 1440 : 20) ||
       !Number.isInteger(rounds) || rounds < 1 || rounds > Math.min(11, capacity % 2 ? capacity : capacity - 1) ||
       !restOptions.includes(rest)) return error('Invalid tournament settings');
   try {
@@ -38,7 +38,7 @@ async function create(db, user, input, now) {
   }
   const data = {
     name: name.trim(), host: user.uid, capacity, time, rounds, rest, kind, payment,
-    members: [await player(db, user)], pending: [], removed: [], winner: null,
+    members: [await player(db, user)], pending: [], removed: [], winner: null, ledger: [],
   };
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = 'SH' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
@@ -57,7 +57,7 @@ async function player(db, user) {
 
 function eventData(event) {
   const { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner } = event;
-  return { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner };
+  return { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner, ledger: event.ledger || [] };
 }
 
 async function lobbyAction(db, event, user, action, input, now) {
@@ -65,6 +65,7 @@ async function lobbyAction(db, event, user, action, input, now) {
   if (event.phase !== 'lobby' || event.due_at <= now) return error('Registration is closed', 409);
   const data = eventData(event);
   const uid = user.uid;
+  const record = (id,status) => { const row=data.ledger.find(p=>p.uid===id); if(row){row.status=status;row.updatedAt=now;} };
   if (action === 'join') {
     if (data.removed.includes(uid)) return error('Entry was declined', 403);
     if (data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
@@ -72,16 +73,18 @@ async function lobbyAction(db, event, user, action, input, now) {
     const candidate = await player(db, user);
     if (data.kind === 'paid') {
       if (input.accepted !== true || !['qi','fib'].includes(input.method) || typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Payment reference and accepted terms required');
-      if (data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
+      if (data.ledger.some(p => p.reference === input.reference.trim().toUpperCase()) || data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
       if (typeof input.receipt !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.receipt) || input.receipt.length > 180000) return error('Receipt image required (maximum 130 KB)');
       candidate.receipt = input.receipt;
       candidate.paymentMethod = input.method;
       candidate.paymentReference = input.reference;
+      data.ledger.push({uid,name:candidate.name || uid,method:input.method,reference:input.reference.trim().toUpperCase(),fee:data.payment.fee,status:'pending',createdAt:now});
     }
     data.pending.push(candidate);
   } else if (action === 'leave') {
     if (data.host === uid) return error('The host cannot leave the lobby', 409);
     if (!member(event, uid) && !data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
+    record(uid,'refund_review');
     data.members = data.members.filter(p => p.uid !== uid);
     data.pending = data.pending.filter(p => p.uid !== uid);
   } else {
@@ -92,9 +95,11 @@ async function lobbyAction(db, event, user, action, input, now) {
       if (data.members.length >= data.capacity) return error('Lobby is full', 409);
       const {receipt, ...approvedCandidate} = candidate;
       data.members.push(approvedCandidate);
+      record(input.uid,'approved');
     } else {
       data.members = data.members.filter(p => p.uid !== input.uid);
       data.removed.push(input.uid);
+      record(input.uid,'refund_review');
     }
     data.pending = data.pending.filter(p => p.uid !== input.uid);
   }
@@ -145,6 +150,7 @@ export async function advance(db, code, now = Date.now()) {
     if (phases.has(event.phase)) {
       if (now < event.due_at) return event;
       if (event.phase === 'lobby') {
+        for (const row of data.ledger) if (row.status === 'pending' || (data.members.length < 2 && row.status === 'approved')) {row.status='refund_review';row.updatedAt=now;}
         data.pending = [];
         if (data.members.length < 2) {
           await setPhase(db, event, 'cancelled', null, { ...data, rounds: event.rounds });
@@ -223,6 +229,7 @@ async function view(db, event, user) {
   if (!approved) return ok(data);
   data.members = event.members.map(({paymentReference, paymentMethod, receipt, ...p}) => p);
   if (host === user.uid && (event.kind !== 'paid' || user.isAdmin)) data.requests = event.pending;
+  if (host === user.uid && user.isAdmin && event.kind === 'paid') {data.paymentLedger=event.ledger || [];data.approvedTotal=data.paymentLedger.filter(p=>p.status==='approved').reduce((sum,p)=>sum+p.fee,0);}
   if (!round) return ok(data);
 
   const games = await gamesFor(db, code, round);
@@ -234,12 +241,13 @@ async function view(db, event, user) {
   return ok(data);
 }
 
+function publicPlayer(p) { return p ? {uid:p.uid,name:p.name,rating:p.rating} : null; }
 function gameView(game, user, event) {
   const access = matchAccess(game, user.uid);
   return ok({
     ...access, revision: game.revision, code: game.code, round: game.round, serverNow: Date.now(), reason: game.reason,
     drawOffer: game.drawOffer,
-    white: member(event, game.white_uid), black: member(event, game.black_uid),
+    white: publicPlayer(member(event, game.white_uid)), black: publicPlayer(member(event, game.black_uid)),
   });
 }
 
