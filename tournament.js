@@ -264,8 +264,22 @@ $('leave').onclick = async () => {
     msg(error.message);
   }
 };
-$('loadActivity').onclick=async()=>{try{const {events}=await swiss('/organizer-events');$('activityRows').replaceChildren();for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');$('activityRows').append(li);}}catch(e){msg(e.message);}};
+let activityTimer,activitySeen=new Set(),activityLoaded=false;
+async function refreshActivity(){
+ if(!user || user.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3')return;
+ try{
+ const {events}=await swiss('/organizer-events');
+ const fresh=events.filter(e=>!activitySeen.has(e.code));
+ if(activityLoaded&&fresh.length)msg('ئاگاداری: '+fresh.length+' پاڵەوانێتی نوێ · '+fresh.map(e=>e.code+' '+e.name).join(' | '));
+ for(const e of events)activitySeen.add(e.code);
+ activityLoaded=true;
+ $('activityRows').replaceChildren();
+ for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');$('activityRows').append(li);}
+ }catch(e){msg(e.message);}
+}
+$('loadActivity').onclick=refreshActivity;
 watchUser(async account => {
+  clearInterval(activityTimer);activitySeen.clear();activityLoaded=false;
   reset();
   const active = generation;
   user = account;
@@ -285,5 +299,6 @@ watchUser(async account => {
   if (!ready) return msg('پاڵەوانیەتیی ئۆنلاین هێشتا بەردەست نییە. ژوورە کۆنەکان بەردەستن.');
   $('content').hidden = false;
   msg('');
+  if(user.uid==='kHg2ypHrxcc83bXX0awPMy8b10J3'){refreshActivity();activityTimer=setInterval(refreshActivity,15000);}
   if (codePattern.test(incoming)) show(incoming);
 });
