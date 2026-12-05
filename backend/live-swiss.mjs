@@ -274,6 +274,18 @@ export async function liveSwiss(request, db, user, path) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return error('Invalid JSON');
   const [resource, id, action, extra] = path.slice(1).split('/');
   if (extra !== undefined) return error('Endpoint not found', 404);
+  await db.prepare("CREATE TABLE IF NOT EXISTS swiss_moderation (uid TEXT PRIMARY KEY, banned INTEGER NOT NULL DEFAULT 0, warning TEXT, updated_at INTEGER NOT NULL)").run();
+  const moderation=await db.prepare("SELECT banned,warning FROM swiss_moderation WHERE uid=?").bind(user.uid).first();
+  if(resource==='moderation' && request.method==='GET' && id===undefined)return ok({banned:Boolean(moderation?.banned),warning:moderation?.warning||null});
+  if(resource==='moderation' && request.method==='POST' && id===undefined){
+    if(!user.isAdmin)return error('Administrator required',403);
+    if(typeof input.uid!=='string'||!input.uid||input.uid.length>128||input.uid===user.uid||!['warn','ban','unban'].includes(input.action))return error('Invalid moderation action');
+    const reason=typeof input.reason==='string'?input.reason.trim().slice(0,500):'';
+    if(input.action==='warn'&&!reason)return error('Warning text required');
+    await db.prepare("INSERT INTO swiss_moderation(uid,banned,warning,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET banned=CASE WHEN ?='warn' THEN swiss_moderation.banned ELSE excluded.banned END,warning=COALESCE(excluded.warning,swiss_moderation.warning),updated_at=excluded.updated_at").bind(input.uid,input.action==='ban'?1:0,reason||null,now,input.action).run();
+    return ok({updated:true});
+  }
+  if(moderation?.banned&&!user.isAdmin)return error('Tournament access suspended',403);
   if (resource === 'organizer-events' && request.method==='GET' && id===undefined) {
     if(!user.isAdmin)return error('Administrator required',403);
     const {results}=await db.prepare("SELECT code,phase,due_at,json_extract(data,'$.name') AS name,json_extract(data,'$.host') AS host,json_extract(data,'$.kind') AS kind,json_extract(data,'$.payment.prizes') AS prizes FROM swiss_events ORDER BY rowid DESC LIMIT 100").all();
