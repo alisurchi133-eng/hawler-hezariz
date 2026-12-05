@@ -274,7 +274,11 @@ async function refreshActivity(){
  for(const e of events)activitySeen.add(e.code);
  activityLoaded=true;
  $('activityRows').replaceChildren();
- for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');$('activityRows').append(li);}
+ for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');
+ for(const [action,label] of [['warn','ئاگاداری'],['ban','ڕاگرتن'],['unban','چالاککردنەوە']]){
+ const btn=document.createElement('button');btn.type='button';btn.textContent=label;
+ btn.onclick=async()=>{const reason=action==='warn'?prompt('هۆکاری ئاگاداری'):'';if(reason===null||!confirm(label+' · '+e.host))return;try{await swiss('/moderation',{uid:e.host,action,reason});msg('تۆمار کرا');}catch(err){msg(err.message);}};li.append(btn);
+ }$('activityRows').append(li);}
  }catch(e){msg(e.message);}
 }
 $('loadActivity').onclick=refreshActivity;
@@ -288,6 +292,7 @@ watchUser(async account => {
   if (codePattern.test(incoming)) $('legacy').href = tournamentLink(incoming, 'tournament-legacy.html');
   if (!user) return msg(signInMessage);
   const ready = await swissReady();
+  if(ready){try{const moderation=await swiss('/moderation');if(moderation.banned)return msg('دەستگەیشتنت بە پاڵەوانێتی ڕاگیراوە');if(moderation.warning)alert(moderation.warning);}catch(e){msg(e.message);}}
   $('adminActivity').hidden=user.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3';
   $('entryKind').querySelector('[value=paid]').disabled = user.uid !== 'kHg2ypHrxcc83bXX0awPMy8b10J3';
   $('entryKind').onchange = () => {
