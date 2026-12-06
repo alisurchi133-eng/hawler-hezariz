@@ -30,7 +30,7 @@ async function create(db, user, input, now) {
     const prizes=payment.prizes;
     if(input.organizerAccepted!==true || !prizes || !keys.every(k=>Number.isInteger(prizes[k]) && prizes[k]>=0 && prizes[k]<=100) || prizes.service<15 || keys.reduce((n,k)=>n+prizes[k],0)!==100) return error('Accept organizer terms and allocate 100% including at least 15% service fee');
   }
-  if (kind === 'paid' && (!user.isAdmin || !payment || !Number.isSafeInteger(payment.fee) || payment.fee < 1 || payment.fee > 1000000 || typeof payment.terms !== 'string' || !payment.terms.trim() || payment.terms.length > 2000 || !['qi','fib'].every(k => typeof payment[k] === 'string' && /^[0-9+ -]{5,30}$/.test(payment[k])))) return error('Invalid payment configuration or administrator required');
+  if (kind === 'paid' && (!payment || !Number.isSafeInteger(payment.fee) || payment.fee < 1 || payment.fee > 1000000 || typeof payment.terms !== 'string' || !payment.terms.trim() || payment.terms.length > 2000 || !['qi','fib'].every(k => typeof payment[k] === 'string' && /^[0-9+ -]{5,30}$/.test(payment[k])))) return error('Invalid payment configuration');
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 60 ||
       !Number.isInteger(capacity) || capacity < 2 || capacity > 44 ||
       !Number.isInteger(wait) || wait < 3 || wait > (kind === 'paid' ? 1440 : 20) ||
@@ -80,6 +80,7 @@ async function lobbyAction(db, event, user, action, input, now) {
       if (input.accepted !== true || !['qi','fib'].includes(input.method) || typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Payment reference and accepted terms required');
       if (data.ledger.some(p => p.reference === input.reference.trim().toUpperCase()) || data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
       if (typeof input.receipt !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.receipt) || input.receipt.length > 180000) return error('Receipt image required (maximum 130 KB)');
+      if (data.pending.reduce((n,p)=>n+(p.receipt?.length||0),0)+input.receipt.length>1400000) return error('Receipt queue full; ask organizer to review pending entries',409);
       candidate.receipt = input.receipt;
       candidate.paymentMethod = input.method;
       candidate.paymentReference = input.reference;
@@ -93,7 +94,7 @@ async function lobbyAction(db, event, user, action, input, now) {
     data.members = data.members.filter(p => p.uid !== uid);
     data.pending = data.pending.filter(p => p.uid !== uid);
   } else {
-    if (data.host !== uid || (data.kind === 'paid' && !user.isAdmin) || input.uid === uid) return error('Host only', 403);
+    if (data.host !== uid || input.uid === uid) return error('Host only', 403);
     const candidate = data.pending.find(p => p.uid === input.uid);
     if (action === 'kick' ? !member(event, input.uid) : !candidate) return error('Player unavailable', 409);
     if (action === 'approve') {
@@ -245,8 +246,8 @@ async function view(db, event, user) {
   const data = { code, name, host, capacity, time, rounds, round, phase, winner, prizes:event.payment?.prizes || null, readyAt: event.due_at, serverNow: Date.now(), approved, pending, removed };
   if (!approved) return ok(data);
   data.members = event.members.map(({paymentReference, paymentMethod, receipt, ...p}) => p);
-  if (host === user.uid && (event.kind !== 'paid' || user.isAdmin)) data.requests = event.pending;
-  if (host === user.uid && user.isAdmin && event.kind === 'paid') {data.paymentLedger=event.ledger || [];data.approvedTotal=data.paymentLedger.filter(p=>p.status==='approved').reduce((sum,p)=>sum+p.fee,0);}
+  if (host === user.uid) data.requests = event.pending;
+  if (host === user.uid && event.kind === 'paid') {data.paymentLedger=event.ledger || [];data.approvedTotal=data.paymentLedger.filter(p=>p.status==='approved').reduce((sum,p)=>sum+p.fee,0);}
   if (!round) return ok(data);
 
   const games = await gamesFor(db, code, round);
