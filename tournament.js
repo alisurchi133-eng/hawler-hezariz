@@ -294,7 +294,7 @@ watchUser(async account => {
   const ready = await swissReady();
   if(ready){try{const moderation=await swiss('/moderation');if(moderation.banned)return msg('دەستگەیشتنت بە پاڵەوانێتی ڕاگیراوە');if(moderation.warning)alert(moderation.warning);}catch(e){msg(e.message);}}
   $('adminActivity').hidden=user.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3';
-  $('entryKind').querySelector('[value=paid]').disabled = user.uid !== 'kHg2ypHrxcc83bXX0awPMy8b10J3';
+  $('entryKind').querySelector('[value=paid]').disabled = false;
   $('entryKind').onchange = () => {
     const paid=$('entryKind').value==='paid';
     $('paidFields').hidden=!paid;
