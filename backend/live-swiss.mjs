@@ -42,7 +42,7 @@ async function create(db, user, input, now) {
     return error('Invalid time control');
   }
   const data = {
-    name: name.trim(), host: user.uid, capacity, time, rounds, rest, kind, payment,
+    name: name.trim(), host: user.uid, organizerEmail:user.email||null, capacity, time, rounds, rest, kind, payment,
     members: [await player(db, user)], pending: [], removed: [], winner: null, ledger: [],
   };
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -62,7 +62,7 @@ async function player(db, user) {
 
 function eventData(event) {
   const { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner } = event;
-  return { name, host, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner, ledger: event.ledger || [] };
+  return { name, host, organizerEmail:event.organizerEmail||null, capacity, time, rounds, rest, kind, payment, members, pending, removed, winner, ledger: event.ledger || [] };
 }
 
 async function lobbyAction(db, event, user, action, input, now) {
@@ -289,7 +289,7 @@ export async function liveSwiss(request, db, user, path) {
   if(moderation?.banned&&!user.isAdmin)return error('Tournament access suspended',403);
   if (resource === 'organizer-events' && request.method==='GET' && id===undefined) {
     if(!user.isAdmin)return error('Administrator required',403);
-    const {results}=await db.prepare("SELECT code,phase,due_at,json_extract(data,'$.name') AS name,json_extract(data,'$.host') AS host,json_extract(data,'$.kind') AS kind,json_extract(data,'$.payment.prizes') AS prizes FROM swiss_events ORDER BY rowid DESC LIMIT 100").all();
+    const {results}=await db.prepare("SELECT code,phase,due_at,json_extract(data,'$.name') AS name,json_extract(data,'$.host') AS host,COALESCE((SELECT json_extract(m.value,'$.name') FROM json_each(swiss_events.data,'$.members') m WHERE json_extract(m.value,'$.uid')=json_extract(swiss_events.data,'$.host') LIMIT 1),'') AS organizerName,json_extract(data,'$.organizerEmail') AS organizerEmail,json_extract(data,'$.kind') AS kind,json_extract(data,'$.payment.prizes') AS prizes FROM swiss_events ORDER BY rowid DESC LIMIT 100").all();
     return ok({events:results});
   }
   if (resource === 'events') {
