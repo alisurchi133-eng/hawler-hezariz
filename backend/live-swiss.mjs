@@ -127,18 +127,39 @@ async function markRefund(db,event,user,input,now) {
   const result=await db.prepare('UPDATE swiss_events SET data=?, revision=revision+1 WHERE code=? AND revision=?').bind(JSON.stringify(data),event.code,event.revision).run();
   return changes(result)?ok({code:event.code}):error('Tournament changed, retry',409);
 }
+async function ratingTables(db){
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS swiss_ratings(uid TEXT NOT NULL,mode TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 1200,games INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(uid,mode))"),
+    db.prepare("CREATE TABLE IF NOT EXISTS swiss_rating_results(game_id TEXT PRIMARY KEY,mode TEXT NOT NULL,white_uid TEXT NOT NULL,black_uid TEXT NOT NULL,white_delta INTEGER NOT NULL,black_delta INTEGER NOT NULL,created INTEGER NOT NULL)")
+  ]);
+}
 async function saveGame(db, game, next, move, now) {
   const update = db.prepare(
     "UPDATE swiss_games SET data = ?, status = ?, deadline = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND status = 'active'",
   ).bind(JSON.stringify(next), next.status, deadline(next), game.id, game.revision);
-  if (!move) return changes(await update.run());
-
-  const insert = db.prepare(`
+  const statements=[];
+  if(move)statements.push(db.prepare(`
     INSERT INTO swiss_moves (game_id, ply, played_at, move)
     SELECT id, ?, ?, ? FROM swiss_games WHERE id = ? AND revision = ? AND status = 'active'
-  `).bind(next.ply, now, JSON.stringify(move), game.id, game.revision);
-  const [, result] = await db.batch([insert, update]);
-  return changes(result);
+  `).bind(next.ply, now, JSON.stringify(move), game.id, game.revision));
+  if(next.status==='finished' && next.black_uid && ['1-0','0-1','1/2-1/2'].includes(next.result)){
+    await ratingTables(db);
+    const event=await getEvent(db,game.code);
+    const [minutes,inc]=event.time.split('+').map(Number);
+    const mode=minutes*60+40*inc>=600?'rapid':minutes*60+40*inc<180?'bullet':'blitz';
+    // The same active revision must authorize every statement in this atomic batch.
+    const guard="EXISTS (SELECT 1 FROM swiss_games WHERE id=? AND revision=? AND status='active') AND NOT EXISTS (SELECT 1 FROM swiss_rating_results WHERE game_id=?)";
+    const args=[game.id,game.revision,game.id];
+    for(const uid of [next.white_uid,next.black_uid])statements.push(db.prepare("INSERT INTO swiss_ratings(uid,mode) SELECT ?,? WHERE "+guard+" ON CONFLICT(uid,mode) DO NOTHING").bind(uid,mode,...args));
+    const w=next.result==='1-0'?8:next.result==='0-1'?-8:0,b=-w;
+    // Record the actual applied change, including the rating floor.
+    statements.push(db.prepare("INSERT INTO swiss_rating_results(game_id,mode,white_uid,black_uid,white_delta,black_delta,created) SELECT ?,?,?,?,MAX(100-(SELECT rating FROM swiss_ratings WHERE uid=? AND mode=?),?),MAX(100-(SELECT rating FROM swiss_ratings WHERE uid=? AND mode=?),?),? WHERE "+guard)
+      .bind(game.id,mode,next.white_uid,next.black_uid,next.white_uid,mode,w,next.black_uid,mode,b,now,...args));
+    for(const [uid,delta] of [[next.white_uid,w],[next.black_uid,b]])statements.push(db.prepare("UPDATE swiss_ratings SET rating=MAX(100,rating+?),games=games+1 WHERE uid=? AND mode=? AND EXISTS(SELECT 1 FROM swiss_games WHERE id=? AND revision=? AND status='active') AND EXISTS(SELECT 1 FROM swiss_rating_results WHERE game_id=?)").bind(delta,uid,mode,...args));
+  }
+  statements.push(update);
+  const results=await db.batch(statements);
+  return changes(results[results.length-1]);
 }
 
 async function startRound(db, event, data, plan, now) {
@@ -286,6 +307,11 @@ export async function liveSwiss(request, db, user, path) {
     if(input.action==='warn'&&!reason)return error('Warning text required');
     await db.prepare("INSERT INTO swiss_moderation(uid,banned,warning,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET banned=CASE WHEN ?='warn' THEN swiss_moderation.banned ELSE excluded.banned END,warning=COALESCE(excluded.warning,swiss_moderation.warning),updated_at=excluded.updated_at").bind(input.uid,input.action==='ban'?1:0,reason||null,now,input.action).run();
     return ok({updated:true});
+  }
+  if(resource==='rating' && request.method==='GET' && id===undefined){
+    await ratingTables(db);
+    const {results}=await db.prepare('SELECT mode,rating,games FROM swiss_ratings WHERE uid=? ORDER BY mode').bind(user.uid).all();
+    return ok({ratings:results});
   }
   // Completed game records are read only and scoped to their participants.
   if(resource==='history' && request.method==='GET' && id===undefined){
