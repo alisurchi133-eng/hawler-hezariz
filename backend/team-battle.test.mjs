@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
+import {teamApi,advanceTeam,teamView} from './team-battle.mjs';
+import {newGame} from './live-game.mjs';
+
+test('Team rooms: capacity, privacy, score, authorization and round rotation',async t=>{
+ const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {}',d1Databases:['DB']}));
+ t.after(()=>runtime.dispose());const {DB}=await runtime.getBindings();
+ async function call(uid,path,input,status=200){
+  const r=await teamApi(new Request('https://test.invalid/api/team'+path,{method:input===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:input===undefined?undefined:JSON.stringify(input)}),DB,{uid,name:uid},path.split('?')[0]);
+  assert.equal(r.status,status,JSON.stringify(r.body));return r.body;
+ }
+ const created=await call('A1','/rooms',{size:2,rounds:3,time:'3+2',team:'A'}),p='/rooms/'+created.code;
+ await call('outside',p,undefined,404);
+ await call('A2',p+'/join',{team:'A'});
+ assert.equal((await call('B1',p+'/join',{team:'A'})).myTeam,'B');
+ await call('A1',p+'/start',{},409);
+ await call('B2',p+'/join',{team:'B'});
+ await call('outside',p+'/join',{team:'B'},409);
+ await call('A2',p+'/start',{},403);
+ const started=await call('A1',p+'/start',{});
+ assert.equal(started.boards.length,2);assert.equal(started.game.white_uid,'A1');
+ assert.ok(started.game.fen);
+ assert.ok(started.boards.every(g=>!('fen' in g)&&!('pgn' in g)&&!('ply' in g)));
+ await call('outside',p+'/move',{round:1,ply:0,from:'e2',to:'e4'},404);
+ await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e5'},400);
+ const moved=await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e4'});
+ assert.equal(moved.game.ply,1);
+ const other=await call('A2',p);
+ assert.equal(other.game.ply,0);assert.ok(!JSON.stringify(other.boards).includes('e4'));
+ await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e4'},409);
+ await call('B1',p+'/resign',{round:1});
+ const result=await call('B2',p+'/resign',{round:1});
+ assert.equal(result.phase,'rest');assert.deepEqual(result.scores,{A:2,B:0});
+ assert.equal(result.results.length,1);
+ await call('A1',p+'/resign',{round:1},409);
+ const row=await DB.prepare('SELECT data FROM team_rooms WHERE code=?').bind(created.code).first(),room=JSON.parse(row.data);
+ assert.equal(advanceTeam(room,room.nextAt),true);assert.equal(room.round,2);assert.equal(room.games[0].white_uid,'B2');assert.equal(room.games[0].black_uid,'A1');
+ assert.equal(teamView(room,'A1',Date.now()).game.black_uid,'A1');
+ const msg=await call('A1',p+'/chat',{text:'Hello'});
+ assert.equal(msg.chat.at(-1).name,'A1');assert.equal((await call('B2',p)).chat.at(-1).text,'Hello');
+ const a='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ await call('A1',p+'/voice',{session:a});await call('B1',p+'/voice',{session:b});
+ await call('outside',p+'/signal',{to:'B1',fromSession:a,toSession:b,signal:{ice:{candidate:'x'}}},409);
+ await call('A1',p+'/signal',{to:'B1',fromSession:a,toSession:b,signal:{ice:{candidate:'x'}}});
+ assert.equal((await call('B1',p+'/signals')).signals.length,1);
+ await call('A2',p+'/signals',undefined,403);
+ const big=await call('P0','/rooms',{size:4,rounds:7,time:'10+0',team:'A'}),q='/rooms/'+big.code;
+ for(let i=1;i<8;i++)await call('P'+i,q+'/join',{team:'A'});
+ const all=await call('P0',q+'/start',{});
+ assert.equal(all.boards.length,4);assert.equal(all.members.filter(x=>x.team==='A').length,4);assert.equal(all.members.filter(x=>x.team==='B').length,4);
+ assert.equal(all.game.reconnectMs,60000);
+});
+test('Team rounds award one point per board and do not expose other positions',()=>{
+ const g=(a,b,result)=>({...newGame({white:a,black:b},'3+2',1000),whiteTeam:'A',blackTeam:'B',status:'finished',result});
+ const room={size:2,rounds:1,round:1,phase:'playing',members:[{uid:'A1',team:'A'},{uid:'A2',team:'A'},{uid:'B1',team:'B'},{uid:'B2',team:'B'}],games:[g('A1','B1','1-0'),g('A2','B2','1/2-1/2')],results:[]};
+ assert.equal(advanceTeam(room,2000),true);
+ assert.equal(advanceTeam(room,2001),false);
+ const view=teamView(room,'A1',2000);assert.equal(view.winner,'A');assert.deepEqual(view.scores,{A:1.5,B:.5});
+});
