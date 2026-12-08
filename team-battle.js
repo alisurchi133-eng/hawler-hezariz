@@ -25,18 +25,34 @@ async function api(path='',body){
 const path=(action='')=>'/'+state.code+(action?'/'+action:'');
 function showSetup(){document.body.classList.remove('playing');state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
 function render(next){
- const old=state;state=next;document.body.classList.toggle('playing',state.phase==='playing'&&state.game?.status==='active');stamp=performance.now();$('setup').hidden=true;$('room').hidden=false;
+ const old=state;state=next;
+ if(voiceSession&&(!state.voiceAllowed||(old&&old.myTeam!==state.myTeam)))void stopVoice(false);
+ $('voiceJoin').disabled=!state.voiceAllowed;
+ $('voiceMic').disabled=!state.voiceAllowed||!voiceSession;
+ $('voiceNotice').textContent=state.voiceAllowed?'مایک تەنها بۆ تیمی خۆتە.':'مایک لە کاتی یاری داخراوە.';
+ document.body.classList.toggle('playing',state.phase==='playing'&&state.game?.status==='active');stamp=performance.now();$('setup').hidden=true;$('room').hidden=false;
  $('roomCode').textContent=state.code;$('roomMode').textContent=state.size+' VS '+state.size+' · '+state.time;$('roundLabel').textContent='خول '+state.round+'/'+state.rounds;
  for(const t of ['A','B']){
   const members=state.members.filter(p=>p.team===t),list=$('list'+t);
   $('count'+t).textContent=members.length+'/'+state.size;$('score'+t).textContent=state.scores[t];list.replaceChildren();
-  for(const p of members){const li=document.createElement('li');li.textContent=p.name+(p.uid===state.me?' · تۆ':'')+(p.uid===state.host?' ♛':'')+(p.voice?' 🎧':'');list.append(li);}
+  for(const [i,p] of members.entries()){
+ const li=document.createElement('li'),name=document.createElement('span');name.textContent=(i+1)+'. '+p.name+(p.uid===state.me?' · تۆ':'')+(p.uid===state.leaders?.[t]?' · 👑 لیدەر':'')+(p.voice?' 🎧':'');li.append(name);
+ if(['lobby','rest'].includes(state.phase)){
+ const actions=document.createElement('div');actions.className='rosterActions';
+ if(state.host===state.me&&p.uid!==state.leaders?.[t]){const b=document.createElement('button');b.type='button';b.textContent='لیدەر';b.onclick=()=>act('leader',{team:t,uid:p.uid});actions.append(b);}
+ if(state.me===state.host||state.me===state.leaders?.[t]){
+ for(const [d,label] of [[-1,'↑'],[1,'↓']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=i+d<0||i+d>=members.length;b.onclick=()=>{const order=members.map(x=>x.uid);[order[i],order[i+d]]=[order[i+d],order[i]];act('lineup',{team:t,order});};actions.append(b);}
+ }
+ if(actions.children.length)li.append(actions);
+ }
+ list.append(li);
+ }
   for(let i=members.length;i<state.size;i++){const li=document.createElement('li');li.className='muted';li.textContent='—';list.append(li);}
   const choose=$('choose'+t);choose.hidden=state.phase!=='lobby';choose.disabled=state.myTeam===t||members.length>=state.size;choose.textContent=state.myTeam===t?'✓ تیم '+t:'هەڵبژاردنی تیم '+t;
  }
  $('start').hidden=state.phase!=='lobby'||state.host!==state.me;$('start').disabled=state.members.length!==2*state.size;
  $('leave').hidden=state.phase!=='lobby';
- $('phaseText').textContent=state.phase==='lobby'?'چاوەڕوانی پڕبوونی تیمەکان':state.phase==='rest'?'پشوو بۆ خولی دواتر':state.phase==='finished'?(state.winner==='draw'?'🏆 یەکسانی':'🏆 Team '+state.winner+' براوەیە'):'خول '+state.round+' بەردەوامە';
+ $('phaseText').textContent=state.phase==='lobby'?'چاوەڕوانی پڕبوونی تیمەکان':state.phase==='rest'?'پشوو بۆ خولی دواتر — '+Math.max(0,Math.ceil((state.nextAt-state.serverNow)/1000))+'s':state.phase==='finished'?(state.winner==='draw'?'🏆 یەکسانی':'🏆 Team '+state.winner+' براوەیە'):'خول '+state.round+' بەردەوامە';
  $('resultPanel').hidden=state.phase==='lobby';$('roundResults').replaceChildren();for(const r of state.results){const el=document.createElement('span');el.textContent='R'+r.round+' · A '+r.A+' : '+r.B+' B';$('roundResults').append(el)}
  $('boardResults').replaceChildren();for(const g of state.boards){const el=document.createElement('div');const w=state.members.find(p=>p.uid===g.white)?.name||'Player',b=state.members.find(p=>p.uid===g.black)?.name||'Player';el.textContent='Board '+g.board+' · '+w+' / '+b+' · '+(g.status==='finished'?resultName(g.result):'بەردەوامە');$('boardResults').append(el)}
  const g=state.game;$('match').hidden=!g||state.phase!=='playing'||g.status==='finished';
@@ -88,18 +104,18 @@ let voiceSession=null,stream=null,peers=new Map(),signalTimer=null,cursor=0,voic
 const voiceStatus=t=>$('voiceStatus').textContent=t;
 function closePeer(uid){const p=peers.get(uid);if(!p)return;peers.delete(uid);p.pc.close();p.audio.remove()}
 async function stopVoice(notify=true){voiceEpoch++;clearTimeout(signalTimer);signalTimer=null;for(const uid of [...peers.keys()])closePeer(uid);stream?.getTracks().forEach(t=>t.stop());stream=null;const had=voiceSession;voiceSession=null;cursor=0;signalPending.clear();$('voiceJoin').textContent='🎧 پەیوەندی دەنگی';$('voiceMic').disabled=true;$('voiceMic').textContent='🎙 مایک OFF';voiceStatus('');if(had&&notify&&state&&user)try{await api(path('voice'),{session:null})}catch{}}
-async function sendSignal(p,signal){if(!voiceSession||!state||peers.get(p.uid)!==p)return;await api(path('signal'),{to:p.uid,fromSession:voiceSession,toSession:p.session,signal})}
+async function sendSignal(p,signal){if(!voiceSession||!state?.voiceAllowed||peers.get(p.uid)!==p)return;await api(path('signal'),{to:p.uid,fromSession:voiceSession,toSession:p.session,signal})}
 function makePeer(m){if(!voiceSession||!stream)return;const old=peers.get(m.uid);if(old?.session===m.voice)return old;if(old)closePeer(m.uid);
  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]}),audio=document.createElement('audio');audio.autoplay=true;audio.playsInline=true;$('remoteAudio').append(audio);
  const p={uid:m.uid,session:m.voice,pc,audio,ice:[],chain:Promise.resolve(),offered:false};peers.set(m.uid,p);stream.getTracks().forEach(t=>pc.addTrack(t,stream));
  pc.ontrack=e=>{audio.srcObject=e.streams[0];audio.play().catch(()=>{audio.controls=true;voiceStatus('بۆ دەنگ کلیک بکە')})};pc.onicecandidate=e=>{if(e.candidate)sendSignal(p,{ice:e.candidate.toJSON()}).catch(console.warn)};pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')voiceStatus('پەیوەندی دەنگی بە هەندێک یاریزان سەرکەوتوو نەبوو؛ TURN لەوانەیە پێویست بێت')};return p;
 }
-async function syncPeers(){if(!voiceSession||!state)return;const active=new Map(state.members.filter(m=>m.uid!==state.me&&m.voice).map(m=>[m.uid,m]));for(const [uid,p] of peers)if(!active.has(uid)||active.get(uid).voice!==p.session)closePeer(uid);
+async function syncPeers(){if(!voiceSession||!state?.voiceAllowed)return;const active=new Map(state.members.filter(m=>m.uid!==state.me&&m.team===state.myTeam&&m.voice).map(m=>[m.uid,m]));for(const [uid,p] of peers)if(!active.has(uid)||active.get(uid).voice!==p.session)closePeer(uid);
  for(const m of active.values()){const p=makePeer(m);if(!p||p.offered||state.me>m.uid)continue;p.offered=true;p.chain=p.chain.then(async()=>{await p.pc.setLocalDescription(await p.pc.createOffer());await sendSignal(p,{sdp:p.pc.localDescription.toJSON()})}).catch(e=>{if(peers.get(p.uid)===p){closePeer(p.uid);voiceStatus(e.message)}})}
 }
-async function pollSignals(epoch){if(epoch!==voiceEpoch||!voiceSession||!state)return;try{const {signals}=await api(path('signals')+'?after='+cursor);if(epoch!==voiceEpoch)return;for(const s of signals){cursor=Math.max(cursor,s.id);signalPending.set(s.id,{...s,received:Date.now()});}for(const s of signalPending.values()){const m=state.members.find(m=>m.uid===s.sender&&m.voice===s.sender_session);if(!m){if(Date.now()-s.received>12000)signalPending.delete(s.id);continue;}const p=makePeer(m);if(!p)continue;signalPending.delete(s.id);p.chain=p.chain.then(async()=>{const d=s.data;if(d.sdp){await p.pc.setRemoteDescription(d.sdp);for(const i of p.ice.splice(0))await p.pc.addIceCandidate(i);if(d.sdp.type==='offer'){await p.pc.setLocalDescription(await p.pc.createAnswer());await sendSignal(p,{sdp:p.pc.localDescription.toJSON()})}}else if(d.ice){if(p.pc.remoteDescription)await p.pc.addIceCandidate(d.ice);else p.ice.push(d.ice)}}).catch(e=>voiceStatus(e.message))}}catch(e){if(epoch===voiceEpoch)voiceStatus(e.message)}finally{if(epoch===voiceEpoch)signalTimer=setTimeout(()=>pollSignals(epoch),1000)}}
-$('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
-$('voiceMic').onclick=()=>{if(!stream)return;const enabled=!stream.getAudioTracks().some(t=>t.enabled);stream.getAudioTracks().forEach(t=>t.enabled=enabled);$('voiceMic').textContent='🎙 مایک '+(enabled?'ON':'OFF')};
+async function pollSignals(epoch){if(epoch!==voiceEpoch||!voiceSession||!state)return;try{const {signals}=await api(path('signals')+'?after='+cursor);if(epoch!==voiceEpoch)return;for(const s of signals){cursor=Math.max(cursor,s.id);signalPending.set(s.id,{...s,received:Date.now()});}for(const s of signalPending.values()){const m=state.members.find(m=>m.uid===s.sender&&m.team===state.myTeam&&m.voice===s.sender_session);if(!m){if(Date.now()-s.received>12000)signalPending.delete(s.id);continue;}const p=makePeer(m);if(!p)continue;signalPending.delete(s.id);p.chain=p.chain.then(async()=>{const d=s.data;if(d.sdp){await p.pc.setRemoteDescription(d.sdp);for(const i of p.ice.splice(0))await p.pc.addIceCandidate(i);if(d.sdp.type==='offer'){await p.pc.setLocalDescription(await p.pc.createAnswer());await sendSignal(p,{sdp:p.pc.localDescription.toJSON()})}}else if(d.ice){if(p.pc.remoteDescription)await p.pc.addIceCandidate(d.ice);else p.ice.push(d.ice)}}).catch(e=>voiceStatus(e.message))}}catch(e){if(epoch===voiceEpoch)voiceStatus(e.message)}finally{if(epoch===voiceEpoch)signalTimer=setTimeout(()=>pollSignals(epoch),1000)}}
+$('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state?.voiceAllowed)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room||!state.voiceAllowed){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
+$('voiceMic').onclick=()=>{if(!stream||!state?.voiceAllowed)return;const enabled=!stream.getAudioTracks().some(t=>t.enabled);stream.getAudioTracks().forEach(t=>t.enabled=enabled);$('voiceMic').textContent='🎙 مایک '+(enabled?'ON':'OFF')};
 window.addEventListener('pagehide',()=>{stopVoice(false)});
 async function checkBackend(epoch){
  const el=$('backendInfo');el.hidden=false;el.textContent='پشکنینی سەرڤەر…';
