@@ -264,26 +264,45 @@ $('leave').onclick = async () => {
     msg(error.message);
   }
 };
-let activityTimer,activitySeen=new Set(),activityLoaded=false;
-async function refreshActivity(){
- if(!user || user.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3')return;
- try{
- const {events}=await swiss('/organizer-events');
- const fresh=events.filter(e=>!activitySeen.has(e.code));
- if(activityLoaded&&fresh.length)msg('ئاگاداری: '+fresh.length+' پاڵەوانێتی نوێ · '+fresh.map(e=>e.code+' '+e.name).join(' | '));
- for(const e of events)activitySeen.add(e.code);
- activityLoaded=true;
+let activityTimer,activitySeen=new Set(),activityLoaded=false,activityLatest=[],activityEpoch=0,activityRequest=0;
+const activityHiddenKey=()=> 'shaband-hidden-events:'+user.uid;
+function hiddenActivity(){try{const v=JSON.parse(localStorage.getItem(activityHiddenKey())||'[]');return new Set(Array.isArray(v)?v:[]);}catch{return new Set();}}
+function clearActivity(){
+ if(user?.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3')return;
+ const hidden=hiddenActivity();
+ for(const e of activityLatest)hidden.add(e.code);
+ try{localStorage.setItem(activityHiddenKey(),JSON.stringify([...hidden]));renderActivity();msg('ئاگادارییەکان پاک کرانەوە');}catch(e){msg(e.message);}
+}
+function renderActivity(){
+ const hidden=hiddenActivity(),events=activityLatest.filter(e=>!hidden.has(e.code));
  $('activityRows').replaceChildren();
+ const clear=$('clearActivity');if(clear)clear.disabled=!events.length;
+ if(!events.length){const li=document.createElement('li');li.textContent='هیچ ئاگادارییەکی نوێ نییە';$('activityRows').append(li);return;}
  for(const e of events){const li=document.createElement('li');li.textContent=[e.code,e.name,e.host,e.kind,e.phase].join(' · ');
  for(const [action,label] of [['warn','ئاگاداری'],['ban','ڕاگرتن'],['unban','چالاککردنەوە']]){
  const btn=document.createElement('button');btn.type='button';btn.textContent=label;
  btn.onclick=async()=>{const reason=action==='warn'?prompt('هۆکاری ئاگاداری'):'';if(reason===null||!confirm(label+' · '+e.host))return;try{await swiss('/moderation',{uid:e.host,action,reason});msg('تۆمار کرا');}catch(err){msg(err.message);}};li.append(btn);
  }$('activityRows').append(li);}
- }catch(e){msg(e.message);}
+}
+
+async function refreshActivity(){
+ if(user?.uid!=='kHg2ypHrxcc83bXX0awPMy8b10J3')return;
+ const epoch=activityEpoch,request=++activityRequest;
+ try{
+ const {events}=await swiss('/organizer-events');
+ if(epoch!==activityEpoch||request!==activityRequest)return;
+ const hidden=hiddenActivity();
+ const fresh=events.filter(e=>!activitySeen.has(e.code)&&!hidden.has(e.code));
+ if(activityLoaded&&fresh.length)msg('ئاگاداری: '+fresh.length+' پاڵەوانێتی نوێ · '+fresh.map(e=>e.code+' '+e.name).join(' | '));
+ for(const e of events)activitySeen.add(e.code);
+ activityLoaded=true;activityLatest=events;renderActivity();
+ }catch(e){if(epoch===activityEpoch&&request===activityRequest)msg(e.message);}
 }
 $('loadActivity').onclick=refreshActivity;
+if($('clearActivity'))$('clearActivity').onclick=clearActivity;
+window.addEventListener('storage',e=>{if(user?.uid==='kHg2ypHrxcc83bXX0awPMy8b10J3'&&e.key===activityHiddenKey())renderActivity();});
 watchUser(async account => {
-  clearInterval(activityTimer);activitySeen.clear();activityLoaded=false;
+  clearInterval(activityTimer);activityEpoch++;activitySeen.clear();activityLoaded=false;activityLatest=[];$('activityRows').replaceChildren();$('adminActivity').hidden=true;if($('clearActivity'))$('clearActivity').disabled=true;
   reset();
   const active = generation;
   user = account;
