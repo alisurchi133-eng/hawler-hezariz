@@ -2,7 +2,7 @@ import {pairSwiss,standings} from "./swiss.mjs";
 import {planRound} from "./round-plan.mjs";
 import {initialMatch,matchAccess} from "./match-access.mjs";
 import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
-const VERSION="3.7.0";
+const VERSION="3.8.0";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
 function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
@@ -48,6 +48,20 @@ let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authe
 if(!user.verified)return json({error:"Verified account required"},403);
 const result=await liveSwiss(request,env.DB,user,url.pathname.slice("/api/swiss/live".length));
 return json(result.body,result.status);
+}
+if(url.pathname==="/api/me/avatar"&&["GET","POST"].includes(request.method)){
+let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+await env.DB.prepare("CREATE TABLE IF NOT EXISTS player_avatars (uid TEXT PRIMARY KEY, image TEXT, updated INTEGER NOT NULL)").run();
+if(request.method==="GET"){
+const row=await env.DB.prepare("SELECT image FROM player_avatars WHERE uid=?").bind(user.uid).first();
+return json({avatar:row?.image??null,exists:!!row});
+}
+if(Number(request.headers.get("Content-Length")||0)>160000)return json({error:"Image too large"},413);
+const raw=await request.text();if(raw.length>160000)return json({error:"Image too large"},413);
+let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid JSON"},400)}
+if(!body||!(body.avatar===null||(typeof body.avatar==="string"&&body.avatar.length<=150000&&/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(body.avatar))))return json({error:"Invalid avatar"},400);
+await env.DB.prepare("INSERT INTO player_avatars(uid,image,updated) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET image=excluded.image,updated=excluded.updated").bind(user.uid,body.avatar,Date.now()).run();
+return json({saved:true});
 }
 if(url.pathname==="/api/me"&&["GET","POST"].includes(request.method)){
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
