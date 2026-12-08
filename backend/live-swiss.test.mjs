@@ -105,6 +105,15 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(mate.result, '0-1');
   assert.match(mate.pgn, /Qh4#/);
   assert.equal((await request(white, game)).result, '0-1');
+  const history = await request(white, '/history');
+  assert.equal(history.games[0].id,first.id);
+  assert.match(history.games[0].pgn,/Qh4#/);
+  assert.equal((await request('Carol','/history')).games.length,0);
+  await request('Carol','/fair-play',{gameId:first.id,reason:'cheating'},404);
+  await request(white,'/fair-play',{gameId:first.id,reason:'cheating'});
+  await request(white,'/fair-play',{gameId:first.id,reason:'cheating'});
+  await request(white,'/fair-play',undefined,403);
+  assert.equal((await DB.prepare('SELECT COUNT(*) AS n FROM swiss_reports').first()).n,1);
   const completed = await request(white, event);
   assert.equal(completed.phase, 'finished');
   assert.equal(completed.winner, black);
