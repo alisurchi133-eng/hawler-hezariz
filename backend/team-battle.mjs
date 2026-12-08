@@ -7,13 +7,22 @@ const sessionPattern=/^[a-f0-9-]{36}$/i;
 const cap=room=>room.size;
 const member=(room,uid)=>room.members.find(p=>p.uid===uid);
 const team=(room,t)=>room.members.filter(p=>p.team===t);
+const planning=room=>['lobby','rest'].includes(room.phase);
+function leaders(room){
+ room.leaders ||= {A:null,B:null};
+ for(const t of ['A','B'])if(!team(room,t).some(p=>p.uid===room.leaders[t]))room.leaders[t]=team(room,t)[0]?.uid||null;
+ return room.leaders;
+}
+function stopTeamVoice(room){for(const p of room.members)p.voice=null;}
+function canSignal(room,me,peer){return !!(room&&planning(room)&&me&&peer&&me.team===peer.team&&me.uid!==peer.uid);}
+
 const cleanName=n=>String(n||'Player').slice(0,50);
 const resultPoints=(g,t)=>g.result==='1/2-1/2'?.5:(g.result==='1-0'?g.whiteTeam:g.blackTeam)===t?1:0;
 function startRound(room,now){
- room.round++;room.phase='playing';room.nextAt=null;
+ room.round++;room.phase='playing';room.nextAt=null;stopTeamVoice(room);
  const A=team(room,'A'),B=team(room,'B');
  room.games=A.map((a,i)=>{
-  const b=B[(i+room.round-1)%room.size],aWhite=(i+room.round)%2===1;
+  const b=B[i],aWhite=(i+room.round)%2===1;
   return {...newGame({white:aWhite?a.uid:b.uid,black:aWhite?b.uid:a.uid},room.time,now),
    seen:{w:now,b:now},board:i+1,whiteTeam:aWhite?'A':'B',blackTeam:aWhite?'B':'A'};
  });
@@ -25,7 +34,7 @@ export function advanceTeam(room,now){
   if(room.games.every(g=>g.status==='finished')){
    const A=room.games.reduce((n,g)=>n+resultPoints(g,'A'),0),B=room.games.reduce((n,g)=>n+resultPoints(g,'B'),0);
    room.results.push({round:room.round,A,B,boards:room.games.map(g=>({board:g.board,white:g.white_uid,black:g.black_uid,whiteTeam:g.whiteTeam,result:g.result,reason:g.reason}))});
-   room.phase=room.round===room.rounds?'finished':'rest';room.nextAt=room.phase==='rest'?now+12000:null;changed=true;
+   room.phase=room.round===room.rounds?'finished':'rest';room.nextAt=room.phase==='rest'?now+30000:null;changed=true;
   }
  }else if(room.phase==='rest'&&room.nextAt<=now){startRound(room,now);changed=true}
  return changed;
@@ -34,8 +43,8 @@ export function teamView(room,uid,now){
  const me=member(room,uid),g=room.games.find(x=>x.white_uid===uid||x.black_uid===uid);
  const names=id=>member(room,id)?.name||'Player';
  const A=room.results.reduce((n,r)=>n+r.A,0),B=room.results.reduce((n,r)=>n+r.B,0);
- return {code:room.code,host:room.host,size:room.size,time:room.time,rounds:room.rounds,round:room.round,phase:room.phase,nextAt:room.nextAt,serverNow:now,me:uid,myTeam:me.team,
- members:room.members.map(p=>({uid:p.uid,name:p.name,team:p.team,voice:p.voice&&now-p.lastSeen<25000?p.voice:null})),
+ return {code:room.code,host:room.host,size:room.size,time:room.time,rounds:room.rounds,round:room.round,phase:room.phase,nextAt:room.nextAt,serverNow:now,me:uid,myTeam:me.team,leaders:leaders(room),voiceAllowed:planning(room),
+ members:room.members.map(p=>({uid:p.uid,name:p.name,team:p.team,voice:canSignal(room,me,p)&&p.voice&&now-p.lastSeen<25000?p.voice:null})),
  scores:{A,B},winner:room.phase==='finished'?(A===B?'draw':A>B?'A':'B'):null,
  results:room.results,boards:room.games.map(x=>({board:x.board,white:x.white_uid,black:x.black_uid,whiteTeam:x.whiteTeam,status:x.status,result:x.status==='finished'?x.result:null})),
  game:g?{...g,color:g.white_uid===uid?'w':'b',whiteName:names(g.white_uid),blackName:names(g.black_uid)}:null,
@@ -75,7 +84,7 @@ export async function teamApi(request,db,user,path){
  if(!codePattern.test(code||''))return err('Room unavailable',404);
  if(action==='signal'&&method==='POST'){
   const entry=await load(db,code),room=entry?.room,now=Date.now(),me=room&&member(room,user.uid),peer=room&&member(room,input.to);
-  if(!me||!peer||me.uid===peer.uid||!me.voice||!peer.voice||me.voice!==input.fromSession||peer.voice!==input.toSession||now-me.lastSeen>25000||now-peer.lastSeen>25000)return err('Voice session unavailable',409);
+  if(!canSignal(room,me,peer)||!me.voice||!peer.voice||me.voice!==input.fromSession||peer.voice!==input.toSession||now-me.lastSeen>25000||now-peer.lastSeen>25000)return err('Voice session unavailable',409);
   const signal=input.signal;if(!signal||typeof signal!=='object'||Array.isArray(signal)||!((signal.sdp&&['offer','answer'].includes(signal.sdp.type)&&typeof signal.sdp.sdp==='string')||(signal.ice&&typeof signal.ice==='object')))return err('Invalid signal');
   const data=JSON.stringify(signal);if(data.length>16000)return err('Signal too large');
   const n=await db.prepare('SELECT COUNT(*) AS n FROM team_signals WHERE code=? AND sender=? AND created>?').bind(code,user.uid,now-60000).first();if(n.n>=240)return err('Too many signals',429);
@@ -83,11 +92,11 @@ export async function teamApi(request,db,user,path){
  }
  if(action==='signals'&&method==='GET'){
   const room=(await load(db,code))?.room,me=room&&member(room,user.uid);
-  if(!me?.voice)return err('Voice unavailable',403);
+  if(!room||!planning(room)||!me?.voice)return err('Voice unavailable',403);
   const url=new URL(request.url),after=Number(url.searchParams.get('after')||0);
   if(!Number.isSafeInteger(after)||after<0)return err('Invalid cursor');
   const {results}=await db.prepare('SELECT id,sender,sender_session,data FROM team_signals WHERE code=? AND recipient=? AND recipient_session=? AND id>? AND created>? ORDER BY id LIMIT 100').bind(code,user.uid,me.voice,after,Date.now()-60000).all();
-  return ok({signals:results.map(x=>({...x,data:JSON.parse(x.data)}))});
+  return ok({signals:results.filter(x=>canSignal(room,me,member(room,x.sender))&&member(room,x.sender)?.voice===x.sender_session).map(x=>({...x,data:JSON.parse(x.data)}))});
  }
  for(let attempt=0;attempt<12;attempt++){
   const entry=await load(db,code);if(!entry)return err('Room unavailable',404);
@@ -97,7 +106,7 @@ export async function teamApi(request,db,user,path){
    if(!me){if(room.phase!=='lobby'||room.members.length>=2*cap(room))return err('Room full or started',409);
     if(!['A','B'].includes(input.team))return err('Choose team');
     const t=team(room,input.team).length<cap(room)?input.team:input.team==='A'?'B':'A';
-    me={uid:user.uid,name:cleanName(user.name),team:t,lastSeen:now};room.members.push(me);changed=true;
+    me={uid:user.uid,name:cleanName(user.name),team:t,lastSeen:now};room.members.push(me);leaders(room);changed=true;
    }
   }else if(!me)return err('Room unavailable',404);
   if(room.phase==='playing'||room.phase==='rest')changed=advanceTeam(room,now)||changed;
@@ -109,20 +118,32 @@ export async function teamApi(request,db,user,path){
    }
   }else if(method==='POST'&&action==='team'){
    if(room.phase!=='lobby'||!['A','B'].includes(input.team))return err('Teams locked',409);
-   if(input.team!==me.team&&team(room,input.team).length<cap(room)){me.team=input.team;changed=true;}
+   if(input.team!==me.team&&team(room,input.team).length<cap(room)){me.team=input.team;me.voice=null;leaders(room);changed=true;}
+  }else if(method==='POST'&&action==='leader'){
+   if(room.host!==user.uid)return err('Host only',403);
+   if(!planning(room)||!['A','B'].includes(input.team)||member(room,input.uid)?.team!==input.team)return err('Invalid leader',409);
+   leaders(room)[input.team]=input.uid;changed=true;
+  }else if(method==='POST'&&action==='lineup'){
+   if(!planning(room)||!['A','B'].includes(input.team))return err('Lineup locked',409);
+   if(leaders(room)[input.team]!==user.uid&&room.host!==user.uid)return err('Team leader only',403);
+   const current=team(room,input.team);
+   if(!Array.isArray(input.order)||input.order.length!==current.length||new Set(input.order).size!==current.length||input.order.some(id=>!current.some(p=>p.uid===id)))return err('Invalid lineup');
+   const ordered=input.order.map(id=>member(room,id));let i=0;
+   room.members=room.members.map(p=>p.team===input.team?ordered[i++]:p);changed=true;
   }else if(method==='POST'&&action==='start'){
    if(room.host!==user.uid)return err('Host only',403);
    if(room.phase!=='lobby'||team(room,'A').length!==cap(room)||team(room,'B').length!==cap(room))return err('Both teams must be full',409);
    startRound(room,now);changed=true;
   }else if(method==='POST'&&action==='leave'){
    if(room.phase!=='lobby')return err('Match already started',409);
-   room.members=room.members.filter(p=>p.uid!==user.uid);if(room.host===user.uid)room.host=room.members[0]?.uid||null;
+   room.members=room.members.filter(p=>p.uid!==user.uid);leaders(room);if(room.host===user.uid)room.host=room.members[0]?.uid||null;
    if(!room.members.length)room.phase='cancelled';if(await save(db,entry))return ok({left:true});continue;
   }else if(method==='POST'&&action==='chat'){
    if(typeof input.text!=='string'||!input.text.trim()||input.text.length>500)return err('Invalid message');
    if(now-(me.lastChat||0)<800)return err('Slow down',429);
    me.lastChat=now;room.chat.push({id:crypto.randomUUID(),uid:user.uid,name:me.name,text:input.text.trim(),at:now});room.chat=room.chat.slice(-100);changed=true;
   }else if(method==='POST'&&action==='voice'){
+   if(input.session!==null&&!planning(room))return err('Voice disabled during battle',403);
    if(input.session!==null&&(!sessionPattern.test(input.session||'')||typeof input.session!=='string'))return err('Invalid voice session');
    me.voice=input.session;me.lastSeen=now;changed=true;
   }else if(method==='POST'&&['move','draw','resign'].includes(action)){
