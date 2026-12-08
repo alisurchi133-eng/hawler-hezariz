@@ -59,7 +59,7 @@ return json({avatar:row?.image??null,exists:!!row});
 if(Number(request.headers.get("Content-Length")||0)>160000)return json({error:"Image too large"},413);
 const raw=await request.text();if(raw.length>160000)return json({error:"Image too large"},413);
 let body;try{body=JSON.parse(raw)}catch{return json({error:"Invalid JSON"},400)}
-if(!body||!(body.avatar===null||(typeof body.avatar==="string"&&body.avatar.length<=150000&&/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(body.avatar))))return json({error:"Invalid avatar"},400);
+if(!body||!(body.avatar===null||(typeof body.avatar==="string"&&body.avatar.length<=150000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(body.avatar))))return json({error:"Invalid avatar"},400);
 await env.DB.prepare("INSERT INTO player_avatars(uid,image,updated) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET image=excluded.image,updated=excluded.updated").bind(user.uid,body.avatar,Date.now()).run();
 return json({saved:true});
 }
