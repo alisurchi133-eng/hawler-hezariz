@@ -3,3 +3,4 @@ const ar={'♚ SHABAND | شابەند':'♚ شابند | SHABAND','Home':'الر
 document.querySelectorAll('[data-en]').forEach(e=>{if(lang==='en')e.textContent=e.dataset.en;else if(lang==='ar')e.textContent=e.dataset.ar||ar[e.dataset.en]||e.dataset.en;});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(console.warn);
 })();
+document.addEventListener('DOMContentLoaded',()=>{if(window.__shabandMusic)return;try{if(window.parent!==window&&window.parent.__shabandPersistentShell)return}catch{}if(!document.querySelector('script[src*="floating-music.js"]')){const script=document.createElement('script');script.src='floating-music.js?v=399';document.body.append(script)}});
