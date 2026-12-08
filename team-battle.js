@@ -7,6 +7,37 @@ try{
 
 const $=id=>document.getElementById(id),base='https://shaband-api.alisurchi133.workers.dev/api/team/rooms';
 let user,state,board,selected=null,promotions=[],flipped=false,stamp=0,generation=0,timer,busy=false,boardKey='',chatKey='';
+let pmQueue=[],pmFrom=null,pmPromotion=false,movePending=null;
+const pmModes=['off','single','multiple'];
+function pmMode(){try{const value=localStorage.getItem('shaband-premove');return pmModes.includes(value)?value:'single'}catch{return 'single'}}
+let pmPreference=pmMode();
+function gameKey(s=state){const g=s?.game;return s?.phase==='playing'&&g?.status==='active'?[s.code,s.round,g.white_uid,g.black_uid,g.color].join(':'):null}
+function clearPM(){pmQueue=[];pmFrom=null;if(pmPromotion){promotions=[];pmPromotion=false;renderPromotion()}updatePM()}
+function updatePM(){const el=$('pmCount');el.textContent=pmQueue.length?'Pre-move: '+pmQueue.length+' / '+(pmPreference==='multiple'?5:1):'';$('pmCancel').disabled=!pmQueue.length&&!pmFrom&&!pmPromotion;}
+function projectedPieces(g){const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const sq=f+n,p=board.get(sq);if(p?.color===g.color)own[sq]=p;}for(const m of pmQueue){if(own[m.from]){own[m.to]={...own[m.from],type:m.promotion||own[m.from].type};delete own[m.from];}}return own;}
+function queuePM(m){if(pmPreference==='off')return;if(pmPreference==='single')pmQueue=[];if(pmQueue.length<(pmPreference==='multiple'?5:1))pmQueue.push(m);pmFrom=null;pmPromotion=false;promotions=[];renderPromotion();updatePM();drawBoard();}
+function tapPM(sq,g){
+ if(pmPreference==='off')return;
+ const own=projectedPieces(g);
+ if(own[sq]){
+  if(pmFrom===sq){pmFrom=null;updatePM();drawBoard();return;}
+  if(pmPreference==='single'&&pmQueue.length){clearPM();if(board.get(sq)?.color!==g.color){drawBoard();return;}}
+  pmFrom=sq;updatePM();drawBoard();return;
+ }
+ if(!pmFrom){clearPM();drawBoard();return;}
+ if(pmQueue.length>=5&&pmPreference==='multiple'){pmFrom=null;updatePM();drawBoard();return;}
+ const m={from:pmFrom,to:sq};
+ if(own[pmFrom]?.type==='p'&&sq[1]===(g.color==='w'?'8':'1')){pmPromotion=true;promotions=['q','r','b','n'].map(promotion=>({...m,promotion}));renderPromotion();updatePM();return;}
+ queuePM(m);
+}
+function legalPM(m){return board.moves({square:m.from,verbose:true}).find(x=>x.to===m.to&&(!x.promotion||x.promotion===m.promotion));}
+function drainPM(){
+ const g=state?.game;if(!gameKey()||!g||g.turn!==g.color||busy||movePending||!board||!pmQueue.length)return;
+ if(pmPreference==='off'){clearPM();drawBoard();return;}
+ const m=pmQueue.shift(),legal=legalPM(m);pmFrom=null;
+ if(!legal){clearPM();drawBoard();return;}
+ updatePM();void submitMove(legal);
+}
 const message=t=>$('status').textContent=t;
 const resultName=r=>({'1-0':'1–0','0-1':'0–1','1/2-1/2':'½–½'}[r]||'…');
 const reasonName=r=>({disconnect:'پەیوەندی پچڕا',timeout:'کات تەواو بوو',checkmate:'شابەند',resign:'وازهێنان',draw:'یەکسانی'}[r]||'');
@@ -23,9 +54,11 @@ async function api(path='',body){
  }return data;
 }
 const path=(action='')=>'/'+state.code+(action?'/'+action:'');
-function showSetup(){document.body.classList.remove('playing');state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
+function showSetup(){document.body.classList.remove('playing');clearPM();movePending=null;promotions=[];renderPromotion();state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
 function render(next){
  const old=state;state=next;
+ if(gameKey(old)!==gameKey(next)||!gameKey(next)){clearPM();movePending=null;}
+ if(state.game?.turn===state.game?.color){pmFrom=null;if(pmPromotion){pmPromotion=false;promotions=[];renderPromotion()}updatePM();}
  if(voiceSession&&(!state.voiceAllowed||(old&&old.myTeam!==state.myTeam)))void stopVoice(false);
  $('voiceJoin').disabled=!state.voiceAllowed;
  $('voiceMic').disabled=!state.voiceAllowed||!voiceSession;
@@ -58,9 +91,9 @@ function render(next){
  const g=state.game;$('match').hidden=!g||state.phase!=='playing'||g.status==='finished';
  if(g&&state.phase==='playing'){
   const changed=!old||old.round!==state.round||!old.game||old.game.color!==g.color;
-  if(changed)flipped=g.color==='b';
-  const k=[state.round,g.fen,g.status,flipped].join(':');
-  if(k!==boardKey){boardKey=k;board=new Chess(g.fen);selected=null;promotions=[];renderPromotion();drawBoard();}
+  if(changed||old?.code!==state.code)flipped=g.color==='b';
+  const k=[state.code,state.round,g.fen,g.status,flipped].join(':');
+  if(k!==boardKey){boardKey=k;board=new Chess(g.fen);selected=null;promotions=[];pmPromotion=false;renderPromotion();drawBoard();}
   $('myName').textContent=(g.color==='w'?g.whiteName:g.blackName)+' · Team '+state.myTeam;
   $('opponentName').textContent=g.color==='w'?g.blackName:g.whiteName;
   $('gameStatus').textContent=g.status==='finished'?resultName(g.result)+' · '+reasonName(g.reason):g.turn===g.color?'نۆرەی تۆیە':'نۆرەی یاریزانی بەرامبەرە';
@@ -74,15 +107,31 @@ function drawBoard(){
  if(!board||!state?.game)return;const g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
  const squares=[];for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=board.get(sq),b=document.createElement('button');b.type='button';b.className=(r+f)%2?'dark':'light';b.setAttribute('aria-label',sq);b.dataset.square=sq;
  if(piece){const img=document.createElement('img');img.src='https://lichess1.org/assets/piece/cburnett/'+piece.color+piece.type.toUpperCase()+'.svg';img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}
- if(selected===sq)b.classList.add('selected');if(targets.some(m=>m.to===sq))b.classList.add('target');
+ if(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq))b.classList.add('premove');if(selected===sq)b.classList.add('selected');if(targets.some(m=>m.to===sq))b.classList.add('target');
  b.disabled=g.status!=='active';b.onclick=()=>tap(sq);squares.push(b)}$('board').replaceChildren(...squares);
 }
-function tap(sq){const g=state?.game;if(!g||g.status!=='active'||g.turn!==g.color||promotions.length)return;const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
+function tap(sq){const g=state?.game;if(!gameKey()||!g||movePending||promotions.length)return;if(g.turn!==g.color){tapPM(sq,g);return;}if(pmQueue.length){clearPM();}const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
  if(moves.length){if(moves.some(m=>m.promotion)){promotions=moves;renderPromotion();return}move(moves[0]);return}
  selected=board.get(sq)?.color===g.color&&selected!==sq?sq:null;drawBoard();
 }
-function renderPromotion(){const el=$('promotion');el.replaceChildren();el.hidden=!promotions.length;for(const m of promotions){const b=document.createElement('button');b.textContent=({q:'♛',r:'♜',b:'♝',n:'♞'})[m.promotion];b.onclick=()=>move(m);el.append(b)}if(promotions.length){const cancel=document.createElement('button');cancel.textContent='×';cancel.onclick=()=>{promotions=[];renderPromotion()};el.append(cancel)}}
-function move(m){const g=state.game;promotions=[];selected=null;renderPromotion();drawBoard();act('move',{from:m.from,to:m.to,ply:g.ply,round:state.round,...(m.promotion?{promotion:m.promotion}:{})});}
+function renderPromotion(){const el=$('promotion');el.replaceChildren();el.hidden=!promotions.length;for(const m of promotions){const b=document.createElement('button');b.textContent=({q:'♛',r:'♜',b:'♝',n:'♞'})[m.promotion];b.onclick=()=>pmPromotion?queuePM(m):move(m);el.append(b)}if(promotions.length){const cancel=document.createElement('button');cancel.textContent='×';cancel.onclick=()=>{promotions=[];pmPromotion=false;pmFrom=null;renderPromotion();updatePM();drawBoard()};el.append(cancel)}}
+function move(m){void submitMove(m);}
+async function submitMove(m){
+ const g=state?.game,k=gameKey();if(!k||!g||g.turn!==g.color||movePending)return false;
+ const pending={key:k,ply:g.ply,epoch:generation};movePending=pending;
+ promotions=[];pmPromotion=false;selected=null;renderPromotion();drawBoard();
+ const target=path('move'),input={from:m.from,to:m.to,ply:g.ply,round:state.round,...(m.promotion?{promotion:m.promotion}:{})};
+ let success=false;
+ try{
+  success=await transact(()=>{
+   if(gameKey()!==pending.key||state.game.ply!==pending.ply||state.game.turn!==state.game.color||!legalPM(m))throw Error('جووڵەکە چیتر یاسایی نییە');
+   return api(target,input);
+  });
+  return success;
+ }finally{
+  if(movePending===pending){movePending=null;if(!success)clearPM();drawBoard();drainPM();}
+ }
+}
 function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(0,state.serverNow-g.turn_started_at+performance.now()-stamp);
  for(const [id,c] of [['myClock',g.color],['opponentClock',g.color==='w'?'b':'w']]){const active=g.status==='active'&&g.turn===c;const ms=(c==='w'?g.white_time_ms:g.black_time_ms)-(active?elapsed:0);const n=Math.max(0,Math.ceil(ms/1000));$(id).textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0');$(id).classList.toggle('active',active)}
  if(state.phase==='rest')$('phaseText').textContent='خولی دواتر: '+Math.max(0,Math.ceil((state.nextAt-state.serverNow-performance.now()+stamp)/1000))+' s';
@@ -90,7 +139,7 @@ function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(
 setInterval(updateClocks,200);
 let stateQueue=Promise.resolve();
 function transact(fn){const epoch=generation;const task=stateQueue.then(()=>epoch===generation?runTransaction(fn,epoch):false);stateQueue=task.catch(()=>false);return task;}
-async function runTransaction(fn,epoch){busy=true;try{const next=await fn();if(epoch!==generation)return false;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}render(next);try{sessionStorage.setItem(key(),state.code)}catch{}message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation)busy=false}}
+async function runTransaction(fn,epoch){busy=true;try{const next=await fn();if(epoch!==generation)return false;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}render(next);try{sessionStorage.setItem(key(),state.code)}catch{}message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation){busy=false;queueMicrotask(drainPM)}}}
 async function act(action,input={}){if(!state)return false;const target=path(action);return transact(()=>api(target,input))}
 async function refresh(epoch){if(epoch!==generation)return;try{if(state&&!busy)await transact(()=>api(path()));}finally{if(epoch===generation)timer=setTimeout(()=>refresh(epoch),1800)}}
 $('create').onclick=()=>transact(()=>api('',{size:+$('size').value,rounds:+$('rounds').value,time:$('time').value,team:$('createTeam').value}));
@@ -99,7 +148,10 @@ $('chooseA').onclick=()=>act('team',{team:'A'});$('chooseB').onclick=()=>act('te
 $('start').onclick=()=>act('start');$('leave').onclick=()=>{if(confirm('لە ژوور دەردەچیت؟'))act('leave')};
 $('inviteFriends').onclick=async()=>{try{if(!state||state.phase!=='lobby')throw Error('ژووری چاوەڕوانی بەردەست نییە');if(!window.parent.shabandOpenInvites)throw Error('لیستی هاوڕێکان هێشتا بار نەبوو؛ دووبارە هەوڵ بدە');await window.parent.shabandOpenInvites('team',state.code)}catch(e){message(e.message)}};
 $('copy').onclick=async()=>{if(!state)return;try{await navigator.clipboard.writeText(new URL('team-battle.html?room='+state.code,location.href).href);message('لینک کۆپی کرا')}catch{message('کۆدی ژوور: '+state.code)}};
-$('flip').onclick=()=>{flipped=!flipped;boardKey=[state.round,state.game.fen,state.game.status,flipped].join(':');drawBoard()};$('draw').onclick=()=>act('draw',{round:state.round});$('resign').onclick=()=>{if(confirm('واز لە یاری دەهێنیت؟'))act('resign',{round:state.round})};
+$('flip').onclick=()=>{flipped=!flipped;boardKey=[state.code,state.round,state.game.fen,state.game.status,flipped].join(':');drawBoard()};$('draw').onclick=()=>act('draw',{round:state.round});$('resign').onclick=()=>{if(confirm('واز لە یاری دەهێنیت؟'))act('resign',{round:state.round})};
+$('pmMode').value=pmPreference;
+$('pmMode').onchange=()=>{pmPreference=pmModes.includes($('pmMode').value)?$('pmMode').value:'off';try{localStorage.setItem('shaband-premove',pmPreference)}catch{}clearPM();drawBoard();};
+$('pmCancel').onclick=()=>{clearPM();drawBoard();};updatePM();
 $('chatForm').onsubmit=async e=>{e.preventDefault();const text=$('message').value.trim();if(text&&await act('chat',{text}))$('message').value=''};
 let voiceSession=null,stream=null,peers=new Map(),signalTimer=null,cursor=0,voiceEpoch=0,signalPending=new Map();
 const voiceStatus=t=>$('voiceStatus').textContent=t;
