@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338'}),auth=getAuth(app);
+const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),auth=getAuth(app);
 const $=id=>document.getElementById(id),base='https://shaband-api.alisurchi133.workers.dev/api/team/rooms';
 let user,state,board,selected=null,promotions=[],flipped=false,stamp=0,generation=0,timer,busy=false,boardKey='',chatKey='';
 const message=t=>$('status').textContent=t;
@@ -92,8 +92,20 @@ async function pollSignals(epoch){if(epoch!==voiceEpoch||!voiceSession||!state)r
 $('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
 $('voiceMic').onclick=()=>{if(!stream)return;const enabled=!stream.getAudioTracks().some(t=>t.enabled);stream.getAudioTracks().forEach(t=>t.enabled=enabled);$('voiceMic').textContent='🎙 مایک '+(enabled?'ON':'OFF')};
 window.addEventListener('pagehide',()=>{stopVoice(false)});
-onAuthStateChanged(auth,async u=>{const epoch=++generation;clearTimeout(timer);await stopVoice(false);user=u;busy=false;showSetup();$('login').hidden=true;if(!u||u.isAnonymous||!u.emailVerified){$('setup').hidden=true;$('login').hidden=false;return message('بە ئەکاونتێکی پشتڕاستکراوە بچۆ ژوورەوە')}
- if(typeof Chess==='undefined')return message('بۆرد بار نەبوو');
+onAuthStateChanged(auth,async u=>{
+ const epoch=++generation;clearTimeout(timer);await stopVoice(false);if(epoch!==generation)return;
+ user=null;busy=false;showSetup();$('setup').hidden=true;$('login').hidden=true;
+ if(!u||u.isAnonymous){$('login').hidden=false;return message('لە پرۆفایل بە ئەکاونتی شابەند بچۆ ژوورەوە')}
+ message('پشکنینی ئەکاونتەکەت…');
+ try{
+   await u.reload();
+   const token=await u.getIdTokenResult(true);
+   if(epoch!==generation||auth.currentUser?.uid!==u.uid)return;
+   if(token.claims.email_verified!==true){$('login').hidden=false;return message('چوونەژوورەوە سەرکەوتووە؛ تەنها ئیمەیڵەکەت لە پرۆفایل پشتڕاست بکەرەوە.')}
+ }catch(e){if(epoch===generation){$('login').hidden=false;message('پشکنینی ئەکاونت سەرکەوتوو نەبوو: '+(e.code||e.message)+' · پەڕەکە نوێ بکەرەوە')}return}
+ user=u;$('setup').hidden=false;
+
+ if(typeof Chess==='undefined'){ $('setup').hidden=true;return message('بۆرد بار نەبوو؛ پەڕەکە نوێ بکەرەوە'); }
  message('');const params=new URLSearchParams(location.search),incoming=params.get('room')||params.get('team');if(incoming)$('codeInput').value=incoming.toUpperCase();let saved;try{saved=sessionStorage.getItem(key())}catch{}
  if(/^[A-F0-9]{16}$/.test(saved||'')&&(!incoming||incoming.toUpperCase()===saved)){if(!await transact(()=>api('/'+saved))){try{sessionStorage.removeItem(key())}catch{}}}
  if(epoch===generation)refresh(epoch);
