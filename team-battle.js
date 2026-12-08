@@ -106,7 +106,7 @@ function render(next){
 function drawBoard(){
  if(!board||!state?.game)return;const g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
  const squares=[];for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=board.get(sq),b=document.createElement('button');b.type='button';b.className=(r+f)%2?'dark':'light';b.setAttribute('aria-label',sq);b.dataset.square=sq;
- if(piece){const img=document.createElement('img');img.src='https://lichess1.org/assets/piece/cburnett/'+piece.color+piece.type.toUpperCase()+'.svg';img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}
+ if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}
  if(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq))b.classList.add('premove');if(selected===sq)b.classList.add('selected');if(targets.some(m=>m.to===sq))b.classList.add('target');
  b.disabled=g.status!=='active';b.onclick=()=>tap(sq);squares.push(b)}$('board').replaceChildren(...squares);
 }
