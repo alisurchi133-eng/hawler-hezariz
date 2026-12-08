@@ -4,13 +4,13 @@
  */
 (function(){
  const key='shaband-board-style-v416',styles={lichess:{set:'cburnett',light:'#f0d9b5',dark:'#b58863'},green:{set:'chessnut',light:'#eeeed2',dark:'#769656'}};
- let chosen='lichess';try{const saved=localStorage.getItem(key);chosen=styles[saved]?saved:localStorage.getItem('shaband-board-theme')==='green'?'green':'lichess'}catch{}
+ let chosen='lichess';try{const saved=localStorage.getItem(key);chosen=Object.prototype.hasOwnProperty.call(styles,saved)?saved:localStorage.getItem('shaband-board-theme')==='green'?'green':'lichess'}catch{}
  const root=document.documentElement;
  const piece=(c,p)=>'https://lichess1.org/assets/piece/'+styles[chosen].set+'/'+c+p.toUpperCase()+'.svg';
  const css=document.createElement('style');css.textContent=
  '#bd .s.l,#board .light{background:var(--sh-board-light)!important}#bd .s.d,#board .dark{background:var(--sh-board-dark)!important}'+
  '#board .pm,#board .premove,#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}'+
- '.shBoardChoice{display:block;margin:7px 0;color:#ead8aa;font-size:13px}.shBoardChoice select{display:block;width:100%;margin-top:5px;padding:8px;background:#30271b;color:#f3e7c7;border:1px solid #8a7138;border-radius:8px;font:inherit}'+
+ '#liveControls #onlineResign,#liveControls #onlineDraw{display:none!important}.shBoardChoice{display:block;margin:7px 0;color:#ead8aa;font-size:13px}.shBoardChoice select{display:block;width:100%;margin-top:5px;padding:8px;background:#30271b;color:#f3e7c7;border:1px solid #8a7138;border-radius:8px;font:inherit}'+
  '.shUnifiedMenu{position:relative;display:inline-block;flex:none}.shUnifiedMenu summary{list-style:none;cursor:pointer;display:grid;place-items:center;min-width:44px;min-height:40px;border:1px solid #806b32;border-radius:9px;color:#e5b94d;background:#25221a;font-size:23px}.shUnifiedMenu summary::-webkit-details-marker{display:none}.shUnifiedPanel{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:1000;width:min(250px,78vw);padding:10px;background:#25221a;border:1px solid #806b32;border-radius:10px;box-shadow:0 8px 24px #0008}.shUnifiedPanel button,.shUnifiedPanel select{display:block;width:100%;margin:5px 0;padding:8px;font:inherit}.shUnifiedPanel label{display:block}.shUnifiedPanel .actions{display:block}.shUnifiedPanel .pmSettings{display:block}.shUnifiedPanel .pmSettings label{display:block}';
  document.head.append(css);
  function apply(value){
@@ -33,5 +33,5 @@
  }
  window.shabandBoardStyle={piece,apply,add,menu};
  apply(chosen);
- window.addEventListener('storage',e=>{if(e.key===key&&styles[e.newValue])apply(e.newValue)});
+ window.addEventListener('storage',e=>{if(e.key===key&&Object.prototype.hasOwnProperty.call(styles,e.newValue))apply(e.newValue)});
 })();
