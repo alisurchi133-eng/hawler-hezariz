@@ -3,7 +3,7 @@ import {planRound} from "./round-plan.mjs";
 import {initialMatch,matchAccess} from "./match-access.mjs";
 import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
 import {teamApi,advanceTeamScheduled} from "./team-battle.mjs";
-const VERSION="3.9.0";
+const VERSION="3.10.0";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
 function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
