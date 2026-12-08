@@ -2,18 +2,7 @@ import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v
 
 const id = new URLSearchParams(location.search).get('match');
 const path = '/games/' + encodeURIComponent(id);
-const theme = $('theme');
-try { theme.value = localStorage.getItem('shaband-board-theme') || 'green'; } catch {}
-if (!theme.value) theme.value = 'green';
-function applyTheme() { document.documentElement.dataset.boardTheme = theme.value; try { localStorage.setItem('shaband-board-theme', theme.value); } catch {} }
-theme.onchange = applyTheme;
-applyTheme();
-const names = { w: 'سپی', b: 'ڕەش' };
-const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
-let state, syncedAt, board, selected, promotion, flipped, busy, timer;
-let generation = 0;
-let moveError = '';
-let queued = null, pmFrom = null;
+window.shabandBoardStyle?.add($('matchMenu'));
 const pmMode = $('pmMode');
 try { pmMode.value = localStorage.getItem('shaband-premove') || 'single'; } catch {}
 if (!pmMode.value) pmMode.value = 'single';
@@ -62,7 +51,7 @@ function renderBoard() {
     button.setAttribute('aria-label', square);
     if (piece) {
       const img = document.createElement('img');
-      img.src = 'https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg';
+      img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');
       img.alt = piece.color + piece.type;
       img.draggable = false;
       img.onerror = () => { img.remove(); button.textContent = glyphs[piece.type]; if (piece.color === 'w') button.classList.add('white'); };
