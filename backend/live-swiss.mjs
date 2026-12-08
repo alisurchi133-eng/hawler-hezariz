@@ -3,7 +3,7 @@ import { planRound } from './round-plan.mjs';
 import { completeRound } from './round-completion.mjs';
 import { matchAccess, initialMatch } from './match-access.mjs';
 import { finalizedResult } from './match-result.mjs';
-import { deadline, expire, newGame, play } from './live-game.mjs';
+import { deadline, expire, newGame, play, heartbeat, reconnectDeadline } from './live-game.mjs';
 
 const phases = new Set(['lobby', 'rest']);
 const restOptions = [0, 30, 60, 120, 180, 240, 300];
@@ -191,7 +191,7 @@ export async function advance(db, code, now = Date.now()) {
       await Promise.all(expired.map(async ({ id }) => {
         const game = await getGame(db, id);
         if (game.status === 'active' && game.deadline <= now) {
-          await saveGame(db, game, expire(game), null, now);
+          await saveGame(db, game, expire(game, now), null, now);
         }
       }));
       continue;
@@ -264,7 +264,8 @@ function gameView(game, user, event) {
   const access = matchAccess(game, user.uid);
   return ok({
     ...access, revision: game.revision, code: game.code, round: game.round, serverNow: Date.now(), reason: game.reason,
-    drawOffer: game.drawOffer,
+    drawOffer: game.drawOffer, reconnectMs:game.reconnectMs||null,
+    reconnectUntil:{w:Number.isFinite(reconnectDeadline(game,'w'))?reconnectDeadline(game,'w'):null,b:Number.isFinite(reconnectDeadline(game,'b'))?reconnectDeadline(game,'b'):null},
     white: publicPlayer(member(event, game.white_uid)), black: publicPlayer(member(event, game.black_uid)),
   });
 }
@@ -312,6 +313,12 @@ export async function liveSwiss(request, db, user, path) {
       if (game.status === 'active' && game.deadline <= now) {
         event = await advance(db, game.code, now);
         game = await getGame(db, id);
+      }
+      const color=matchAccess(game,user.uid).color;
+      if(game.status==='active'&&game.reconnectMs&&now-(game.seen?.[color]||0)>=3000){
+        const {data,revision,id:gameId,code,round,deadline:previousDeadline,...next}=heartbeat(game,color,now);
+        await saveGame(db,game,next,null,now);
+        game=await getGame(db,id);
       }
       return gameView(game, user, event);
     }
