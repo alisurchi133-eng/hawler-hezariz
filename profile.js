@@ -10,7 +10,7 @@ if(teamMode){
  async email(email,password){await setPersistence(auth,browserLocalPersistence);return signInWithEmailAndPassword(auth,email,password)},
  async google(){await setPersistence(auth,browserLocalPersistence);return signInWithPopup(auth,new GoogleAuthProvider())}};
  window.__shabandAuthReady=Promise.resolve({session});
- window.shabandOpenInvites=async(mode,room)=>(await import('./friend-challenge.js?v=410')).openChallenge(mode,room);
+ window.shabandOpenInvites=async(mode,room)=>(await import('./friend-challenge.js?v=411')).openChallenge(mode,room);
  window.__shabandPersistentShell=true;
 }
 function openTeamFrame(u){
@@ -22,7 +22,7 @@ function openTeamFrame(u){
  }
  if(auth.currentUser?.uid!==u.uid)return false;
  panel.hidden=true;document.body.classList.add('team-host');frame.hidden=false;
- if(!frame.hasAttribute('src')){const q=new URLSearchParams({embedded:'1',v:'409'});const code=teamParams.get('room');if(code)q.set('room',code);frame.src='team-battle.html?'+q;}
+ if(!frame.hasAttribute('src')){const q=new URLSearchParams({embedded:'1',v:'411'});const code=teamParams.get('room');if(code)q.set('room',code);frame.src='team-battle.html?'+q;}
  return true;
 }
 async function load(u){const e=++epoch;user=u;if(openTeamFrame(u))return;$('content').hidden=!u||u.isAnonymous;$('authPanel').hidden=!!u&&!u.isAnonymous;for(const id of ['ratings','training','history'])$(id).replaceChildren();if(!u||u.isAnonymous){msg('بۆ بەکارهێنانی پرۆفایل بچۆ ژوورەوە یان ئەکاونت دروست بکە');return;}msg('');showPhoto(u);syncPhoto(u).catch(err=>{if(e===epoch)msg('Cloud photo: '+err.message)});$('playerTitle').textContent=u.displayName||'SHABAND';$('email').textContent=u.email||'';$('verified').textContent=u.emailVerified?'ئیمەیل پشتڕاست کراوەتەوە':'ئیمەیل پشتڕاست نەکراوەتەوە';$('verify').hidden=u.emailVerified||!u.email;try{const p=await readProfile(app,u);if(e!==epoch)return;level=p?.level||'beginner';$('name').value=p?.displayName||u.displayName||'';$('playerTitle').textContent=$('name').value||'SHABAND';}catch(err){msg(err.message)}await syncRatings(app,u).catch(err=>{if(e===epoch)msg(err.message)});for(const m of ['rapid','blitz','untimed']){if(e!==epoch)return;try{const snap=await getDocFromServer(doc(getFirestore(app),'trainingRatings',u.uid,'modes',m));if(e!==epoch)return;const r=snap.exists()?snap.data():null;line('training',m+' · Elo: '+(r?.elo??({beginner:600,player:1000,advanced:1600,master:2200}[level]||600))+' · Games: '+(r?.games??0));}catch(err){if(e!==epoch)return;line('training',m+' · Cloud sync unavailable');msg(err.message);}if(m==='untimed')continue;try{const v=(await get(ref(db,'ratings/'+u.uid+'/'+m))).val();if(e!==epoch)return;line('ratings',m+' · '+(v?'Elo: '+v.elo+' · Games: '+v.games:'هێشتا ڕەیتینگ نییە'));const h=await get(query(ref(db,'gameHistory/'+u.uid+'/'+m),limitToLast(20)));if(e!==epoch)return;const rows=[];h.forEach(c=>rows.push(c.val()));if(!rows.length)line('history',m+' · هێشتا مێژوو نییە');rows.reverse().forEach(v=>line('history',m+' · '+(v.opponent||'Player')+' · '+v.result+' · '+v.delta));}catch(err){if(e===epoch)msg(err.message)}}}async function historyApi(u,path,body){
