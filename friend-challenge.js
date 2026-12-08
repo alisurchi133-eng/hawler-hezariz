@@ -2,7 +2,10 @@ import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/1
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getDatabase,ref,get,set,remove,onValue,query,orderByKey,limitToFirst,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 const config={apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'};
-const app=getApps().some(x=>x.name==='[DEFAULT]')?getApp():initializeApp(config),auth=getAuth(app),db=getDatabase(app,config.databaseURL);
+// Use the same default Firebase database identifier as profile.js, app.js and champion.js.
+// Passing the URL as a second argument creates another SDK provider instance for the same database.
+const app=getApps().some(x=>x.name==='[DEFAULT]')?getApp():initializeApp(config);
+const auth=getAuth(app),db=getDatabase(app);
 const names={friend:'یاری لەگەڵ هاوڕێ',champion:'فایزانی',team:'یاریی تیمی'};
 let user=null,epoch=0,stop=null,beatTimer=null,clockOffset=0,items=[],dialog,body,summary,activePicker=0;
 const el=(tag,txt)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;return x};
@@ -27,17 +30,17 @@ function showInbox(){ui();activePicker++;document.getElementById('challengeTitle
 }
 export async function openChallenge(mode,room){
  ui();if(!names[mode]||!(mode==='team'?/^[A-F0-9]{16}$/:/^[a-f0-9]{32}$/).test(room||''))throw Error('سەرەتا ژوور دروست بکە');
- await auth.authStateReady();const u=auth.currentUser;if(!u||u.isAnonymous||!u.emailVerified)throw Error('بە ئەکاونتی پشتڕاستکراوە بچۆ ژوورەوە');
+ await auth.authStateReady();const u=auth.currentUser;if(!u||u.isAnonymous)throw Error('بە هەمان ئەکاونتی شابەند بچۆ ژوورەوە');if(!u.emailVerified){await u.reload();await u.getIdToken(true);if(!u.emailVerified)throw Error('ئیمەیڵەکەت پشتڕاست بکەرەوە');}
  const e=++activePicker;document.getElementById('challengeTitle').textContent='هاوڕێکانم · '+names[mode];summary.textContent='گەڕان بەدوای هاوڕێ سەرهێڵەکان…';body.replaceChildren();if(!dialog.open)dialog.showModal();
  try{
  const blocks=(await get(ref(db,'playerBlocks/'+u.uid))).val()||{};
- const snap=await get(query(ref(db,'publicPlayers'),orderByKey(),limitToFirst(500))),rows=[];snap.forEach(c=>{if(c.key!==u.uid&&!blocks[c.key])rows.push([c.key,c.val()?.name||'Player'])});let count=0;
+ const snap=await get(query(ref(db,'publicPlayers'),orderByKey(),limitToFirst(500))),rows=[];snap.forEach(c=>{if(c.key!==u.uid&&!blocks[c.key])rows.push([c.key,c.val()?.name||'Player'])});let count=0,readErrors=0;
  for(let i=0;i<rows.length;i+=12){
- const found=await Promise.all(rows.slice(i,i+12).map(async([id,name])=>{try{const p=await get(ref(db,pair(u.uid,id)));if(p.val()?.status!=='accepted')return null;const s=await get(ref(db,'friendPresence/'+id));return online(s.val())?{id,name}:null}catch{return null}}));
+ const found=await Promise.all(rows.slice(i,i+12).map(async([id,name])=>{try{const p=await get(ref(db,pair(u.uid,id)));if(p.val()?.status!=='accepted')return null;const s=await get(ref(db,'friendPresence/'+id));return online(s.val())?{id,name}:null}catch(e){readErrors++;console.warn('Friend lookup',e.code||e.message);return null}}));
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
  for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span','🟢 '+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';}));body.append(row)}
  }
- if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی سەرهێڵ لە لیستەکە نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێی سەرهێڵ'+(rows.length>=499?' · 500 ناوی یەکەم پشکنران':'');
+ if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی سەرهێڵ لە لیستەکە نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێی سەرهێڵ'+(rows.length>=499?' · 500 ناوی یەکەم پشکنران':'')+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
  }catch(e){summary.textContent='هەڵە: '+e.message;}
 }
 window.shabandOpenInvites=openChallenge;
