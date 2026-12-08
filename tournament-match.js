@@ -123,7 +123,7 @@ function renderPromotion() {
 }
 
 const results = { '1-0': 'سپی براوەیە', '0-1': 'ڕەش براوەیە', '1/2-1/2': 'یەکسانی' };
-const reasons = { timeout: 'کات تەواو بوو', checkmate: 'شابەند', resign: 'وازهێنان', draw: 'یەکسانی' };
+const reasons = { disconnect: 'مۆڵەتی گەڕانەوە تەواو بوو', timeout: 'کات تەواو بوو', checkmate: 'شابەند', resign: 'وازهێنان', draw: 'یەکسانی' };
 function renderStatus() {
   const finished = state.status === 'finished';
   $('draw').hidden = $('resign').hidden = finished;
@@ -213,7 +213,7 @@ watchUser(user => {
       if (next.status === 'finished') return;
     } catch (error) {
       if (active !== generation) return;
-      message(error.message);
+      message(state?.status==='active'?'پەیوەندی پچڕا · Reconnecting…':error.message);
       if (error.status === 404) return;
     }
     if (active === generation) timer = setTimeout(refresh, 1200);
