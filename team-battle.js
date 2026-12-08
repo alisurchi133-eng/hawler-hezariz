@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),auth=getAuth(app);
+import {initializeAuth,browserLocalPersistence,indexedDBLocalPersistence,browserSessionPersistence,browserPopupRedirectResolver,onAuthStateChanged,signInWithEmailAndPassword,signInWithPopup,GoogleAuthProvider} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),auth=initializeAuth(app,{persistence:[browserLocalPersistence,indexedDBLocalPersistence,browserSessionPersistence],popupRedirectResolver:browserPopupRedirectResolver});
 const $=id=>document.getElementById(id),base='https://shaband-api.alisurchi133.workers.dev/api/team/rooms';
 let user,state,board,selected=null,promotions=[],flipped=false,stamp=0,generation=0,timer,busy=false,boardKey='',chatKey='';
 const message=t=>$('status').textContent=t;
@@ -101,10 +101,20 @@ async function checkBackend(epoch){
  const el=$('backendInfo');el.hidden=false;el.textContent='پشکنینی سەرڤەر…';
  try{const r=await fetch('https://shaband-api.alisurchi133.workers.dev/health',{cache:'no-store',signal:AbortSignal.timeout(7000)});const d=await r.json();if(epoch!==generation)return;const [major,minor]=String(d.version||'').split('.').map(Number);el.textContent=r.ok&&d.databaseConnected&&(major>3||(major===3&&minor>=9))?'✓ Backend '+d.version:'Backend '+(d.version||'—')+' · پێویستە Deploy ـی 3.9.0 بکرێت.';}catch(e){if(epoch===generation)el.textContent='پەیوەندی بە Backend سەرکەوتوو نەبوو.'}
 }
+let signingIn=false;
+async function signIn(action){
+ if(signingIn)return;signingIn=true;$('teamLoginButton').disabled=true;$('teamGoogle').disabled=true;
+ try{message('چوونەژوورەوە…');await action();$('teamPassword').value='';}
+ catch(e){message(({ 'auth/invalid-credential':'ئیمەیل یان وشەی نهێنی هەڵەیە','auth/popup-blocked':'براوسەر پەنجەرەی Google ڕێگری لێکرد؛ لە پرۆفایل بچۆ ژوورەوە','auth/popup-closed-by-user':'پەنجەرەی چوونەژوورەوە داخرا','auth/network-request-failed':'پەیوەندی ئینتەرنێت بپشکنە'})[e.code]||e.code||e.message);}
+ finally{signingIn=false;$('teamLoginButton').disabled=false;$('teamGoogle').disabled=false;}
+}
+$('teamLoginForm').onsubmit=e=>{e.preventDefault();signIn(()=>signInWithEmailAndPassword(auth,$('teamEmail').value.trim(),$('teamPassword').value));};
+$('teamGoogle').onclick=()=>signIn(()=>signInWithPopup(auth,new GoogleAuthProvider()));
+await auth.authStateReady();
 onAuthStateChanged(auth,async u=>{
  const epoch=++generation;clearTimeout(timer);await stopVoice(false);if(epoch!==generation)return;
- user=null;busy=false;$('accountInfo').hidden=true;$('backendInfo').hidden=true;showSetup();$('setup').hidden=true;$('login').hidden=true;
- if(!u||u.isAnonymous){$('login').hidden=false;return message('لە پرۆفایل بە ئەکاونتی شابەند بچۆ ژوورەوە')}
+ user=null;busy=false;$('accountInfo').hidden=true;$('backendInfo').hidden=true;showSetup();$('setup').hidden=true;$('login').hidden=true;$('teamSignIn').hidden=true;
+ if(!u||u.isAnonymous){$('login').hidden=false;$('teamSignIn').hidden=false;return message('ئەکاونتی پاشەکەوتکراو نەدۆزرایەوە؛ بە هەمان ئەکاونتەکەت بچۆ ژوورەوە.')}
  message('پشکنینی ئەکاونتەکەت…');
  try{
    let token=await u.getIdTokenResult();
