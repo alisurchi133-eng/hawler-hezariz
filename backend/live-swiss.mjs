@@ -287,6 +287,36 @@ export async function liveSwiss(request, db, user, path) {
     await db.prepare("INSERT INTO swiss_moderation(uid,banned,warning,updated_at) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET banned=CASE WHEN ?='warn' THEN swiss_moderation.banned ELSE excluded.banned END,warning=COALESCE(excluded.warning,swiss_moderation.warning),updated_at=excluded.updated_at").bind(input.uid,input.action==='ban'?1:0,reason||null,now,input.action).run();
     return ok({updated:true});
   }
+  // Completed game records are read only and scoped to their participants.
+  if(resource==='history' && request.method==='GET' && id===undefined){
+    const {results}=await db.prepare(`SELECT g.id,g.code,g.round,
+      json_extract(g.data,'$.white_uid') AS white,
+      json_extract(g.data,'$.black_uid') AS black,
+      json_extract(g.data,'$.result') AS result,
+      json_extract(g.data,'$.reason') AS reason,
+      json_extract(g.data,'$.pgn') AS pgn,
+      json_extract(e.data,'$.name') AS name,
+      json_extract(e.data,'$.time') AS time
+      FROM swiss_games g JOIN swiss_events e ON e.code=g.code
+      WHERE g.status='finished' AND json_extract(g.data,'$.black_uid') IS NOT NULL
+      AND (json_extract(g.data,'$.white_uid')=? OR json_extract(g.data,'$.black_uid')=?)
+      ORDER BY g.rowid DESC LIMIT 50`).bind(user.uid,user.uid).all();
+    return ok({games:results});
+  }
+  if(resource==='fair-play' && id===undefined && ['GET','POST'].includes(request.method)){
+    await db.prepare("CREATE TABLE IF NOT EXISTS swiss_reports (game_id TEXT NOT NULL, reporter TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(game_id,reporter))").run();
+    if(request.method==='GET'){
+      if(!user.isAdmin)return error('Administrator required',403);
+      const {results}=await db.prepare('SELECT game_id,reporter,target,reason,created FROM swiss_reports ORDER BY created DESC LIMIT 100').all();
+      return ok({reports:results});
+    }
+    if(typeof input.gameId!=='string'||!/^SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2}$/.test(input.gameId)||!['cheating','abuse','other'].includes(input.reason))return error('Invalid report');
+    const game=await getGame(db,input.gameId);
+    if(!game?.black_uid||game.status!=='finished'||![game.white_uid,game.black_uid].includes(user.uid))return error('Match unavailable',404);
+    const target=game.white_uid===user.uid?game.black_uid:game.white_uid;
+    await db.prepare('INSERT INTO swiss_reports(game_id,reporter,target,reason,created) VALUES(?,?,?,?,?) ON CONFLICT(game_id,reporter) DO NOTHING').bind(input.gameId,user.uid,target,input.reason,now).run();
+    return ok({recorded:true});
+  }
   if(moderation?.banned&&!user.isAdmin)return error('Tournament access suspended',403);
   if (resource === 'organizer-events' && request.method==='GET' && id===undefined) {
     if(!user.isAdmin)return error('Administrator required',403);
