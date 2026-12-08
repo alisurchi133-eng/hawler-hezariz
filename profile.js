@@ -38,9 +38,13 @@ async function syncPhoto(u){
 $('photo').onchange=async()=>{const u=user,f=$('photo').files[0];if(!u||u.isAnonymous||!f||photoBusy)return;photoBusy=true;++photoRevision;try{if(!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>8000000)throw Error('وێنەی PNG/JPEG/WebP تا 8 MB هەڵبژێرە');const bmp=await createImageBitmap(f);const c=document.createElement('canvas');c.width=c.height=256;const side=Math.min(bmp.width,bmp.height);c.getContext('2d').drawImage(bmp,(bmp.width-side)/2,(bmp.height-side)/2,side,side,0,0,256,256);bmp.close();if(auth.currentUser?.uid!==u.uid)return;const avatar=c.toDataURL('image/jpeg',0.8);await avatarApi(u,{avatar});localStorage.setItem(photoKey(u),avatar);if(auth.currentUser?.uid===u.uid){showPhoto(u);msg('وێنە لە Cloud پاشەکەوت کرا')}}catch(e){msg(e.message)}finally{photoBusy=false;$('photo').value=''}};
 $('removePhoto').onclick=async()=>{const u=user;if(!u||photoBusy)return;photoBusy=true;++photoRevision;try{await avatarApi(u,{avatar:null});localStorage.removeItem(photoKey(u));if(auth.currentUser?.uid===u.uid){showPhoto(u);msg('وێنە لە Cloud لابرا')}}catch(e){msg(e.message)}finally{photoBusy=false}};
 
+async function shellSession(){try{if(window.parent!==window&&window.parent.location.origin===location.origin&&window.parent.__shabandAuthReady)return (await window.parent.__shabandAuthReady).session;}catch(e){console.warn('Shell session unavailable',e.code||e.message)}return null;}
+async function loginExisting(email,password){const session=await shellSession();if(session)return session.email(email,password);return signInWithEmailAndPassword(auth,email,password);}
+async function loginGoogle(){const session=await shellSession();if(session)return session.google();return signInWithPopup(auth,new GoogleAuthProvider());}
+async function logoutExisting(){const session=await shellSession();if(session)await session.logout();await signOut(auth);}
 async function action(fn){try{await setPersistence(auth,browserLocalPersistence);await fn()}catch(e){msg(e.code||e.message)}}
-$('loginForm').onsubmit=e=>{e.preventDefault();action(()=>signInWithEmailAndPassword(auth,$('loginEmail').value.trim(),$('loginPassword').value))};
-$('googleLogin').onclick=()=>action(()=>signInWithPopup(auth,new GoogleAuthProvider()));
+$('loginForm').onsubmit=e=>{e.preventDefault();action(async()=>{await loginExisting($('loginEmail').value.trim(),$('loginPassword').value);$('loginPassword').value='';})};
+$('googleLogin').onclick=()=>action(()=>loginGoogle());
 $('forgot').onclick=()=>action(async()=>{const email=$('loginEmail').value.trim();if(!email)throw Error('ئیمەیل بنووسە');await sendPasswordResetEmail(auth,email);msg('ئەگەر ئەکاونت هەبێت نامە دەنێردرێت')});
 $('registerForm').onsubmit=e=>{e.preventDefault();action(async()=>{const n=$('regName').value.trim(),pw=$('regPass').value;if(!n||pw!==$('regConfirm').value)throw Error('ناو و وشەی نهێنی بپشکنە');const {user:u}=await createUserWithEmailAndPassword(auth,$('regEmail').value.trim(),pw);await updateProfile(u,{displayName:n});await sendEmailVerification(u);await load(u);msg('ئەکاونت دروست کرا؛ ئیمەیلەکەت پشتڕاست بکەرەوە')})};
-$('logout').onclick=()=>action(()=>signOut(auth));
+$('logout').onclick=()=>action(()=>logoutExisting());
