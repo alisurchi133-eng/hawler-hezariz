@@ -18,4 +18,4 @@ async function flush(a,u,m){
  }})();locks.set(k,job);try{await job}finally{locks.delete(k)}
 }
 export async function saveRating(a,u,m,base,next){if(!u||u.isAnonymous||!modes.includes(m)||!valid(base)||!valid(next)||next.games!==base.games+1)return;const q=queue(u,m);q.push({id:crypto.randomUUID(),base,next});localStorage.setItem(pendingKey(u,m),JSON.stringify(q));await flush(a,u,m);}
-export async function deleteRatings(a,u){await Promise.all(modes.map(m=>deleteDoc(target(a,u,m))));}
+export async function deleteRatings(a,u){await Promise.all(modes.map(async m=>{await flush(a,u,m);await deleteDoc(target(a,u,m));localStorage.removeItem(key(u,m));localStorage.removeItem(pendingKey(u,m));}));}
