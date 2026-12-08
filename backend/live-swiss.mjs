@@ -333,7 +333,7 @@ export async function liveSwiss(request, db, user, path) {
     await db.prepare("CREATE TABLE IF NOT EXISTS swiss_reports (game_id TEXT NOT NULL, reporter TEXT NOT NULL, target TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(game_id,reporter))").run();
     if(request.method==='GET'){
       if(!user.isAdmin)return error('Administrator required',403);
-      const {results}=await db.prepare('SELECT r.game_id,r.reporter,r.target,r.reason,r.created,json_extract(g.data,'$.white_uid') AS white,json_extract(g.data,'$.black_uid') AS black,json_extract(g.data,'$.pgn') AS pgn FROM swiss_reports r JOIN swiss_games g ON g.id=r.game_id ORDER BY r.created DESC LIMIT 100').all();
+      const {results}=await db.prepare(`SELECT r.game_id,r.reporter,r.target,r.reason,r.created,json_extract(g.data,'$.white_uid') AS white,json_extract(g.data,'$.black_uid') AS black,json_extract(g.data,'$.pgn') AS pgn FROM swiss_reports r JOIN swiss_games g ON g.id=r.game_id ORDER BY r.created DESC LIMIT 100`).all();
       return ok({reports:results});
     }
     if(typeof input.gameId!=='string'||!/^SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2}$/.test(input.gameId)||!['cheating','abuse','other'].includes(input.reason))return error('Invalid report');
