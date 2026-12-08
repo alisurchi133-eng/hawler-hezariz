@@ -1,4 +1,10 @@
-import {session as auth} from './shared-session.js?v=408';
+let auth;
+try{
+ if(window.parent===window||window.parent.location.origin!==location.origin||!window.parent.__shabandAuthReady)throw Error('Profile session unavailable');
+ auth=(await window.parent.__shabandAuthReady).session;
+ await auth.ready;
+}catch(e){document.getElementById('status').textContent='پەیوەندی پرۆفایل بە یاریی تیمی سەرکەوتوو نەبوو؛ لە پرۆفایلەوە بیکەرەوە (V409).';document.getElementById('login').hidden=false;throw e;}
+
 const $=id=>document.getElementById(id),base='https://shaband-api.alisurchi133.workers.dev/api/team/rooms';
 let user,state,board,selected=null,promotions=[],flipped=false,stamp=0,generation=0,timer,busy=false,boardKey='',chatKey='';
 const message=t=>$('status').textContent=t;
