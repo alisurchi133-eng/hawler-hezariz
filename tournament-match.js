@@ -3,18 +3,25 @@ import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v
 const id = new URLSearchParams(location.search).get('match');
 const path = '/games/' + encodeURIComponent(id);
 window.shabandBoardStyle?.add($('matchMenu'));
+const names = { w: 'سپی', b: 'ڕەش' };
+const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
+let state, syncedAt, board, selected, promotion, flipped, busy, timer;
+let generation = 0;
+let moveError = '';
+let queued = [], pmFrom = null;
 const pmMode = $('pmMode');
 try { pmMode.value = localStorage.getItem('shaband-premove') || 'single'; } catch {}
 if (!pmMode.value) pmMode.value = 'single';
-function clearPM(){ queued = pmFrom = null; }
+function clearPM(){ queued = []; pmFrom = null; }
 pmMode.onchange = () => { try { localStorage.setItem('shaband-premove',pmMode.value); } catch {} clearPM(); if(state) renderBoard(); };
 $('pmClear').onclick = () => { clearPM(); if(state) renderBoard(); };
 function runPM(){
-  if(!queued || !canPlay()) return;
-  const move = queued; clearPM();
+  if(!queued.length || !canPlay()) return;
+  if(pmMode.value==='off'){clearPM();return;}
+  const move = queued.shift(); pmFrom=null;
   const legal = board.moves({square:move.from,verbose:true}).find(m=>m.to===move.to && (!m.promotion || m.promotion===move.promotion));
   if(legal) submit('move',{from:legal.from,to:legal.to,...(legal.promotion?{promotion:legal.promotion}:{}),ply:state.ply});
-  else renderBoard();
+  else {clearPM();renderBoard();}
 }
 const message = text => { $('status').textContent = text; };
 const canPlay = () => state?.status === 'active' && state.color === state.turn && !busy && !promotion;
@@ -60,17 +67,20 @@ function renderBoard() {
     if (square === selected) button.classList.add('selected');
     const moves = targets.filter(move => move.to === square);
     if (moves.length) button.classList.add('target');
-    if (pmFrom === square || queued?.from === square || queued?.to === square) button.classList.add('pm');
+    if (pmFrom === square || queued.some(m=>m.from===square||m.to===square)) button.classList.add('pm');
     button.disabled = state.status !== 'active' || busy || !!promotion;
     button.onclick = () => {
       if (!canPlay()) {
         if (state.status !== 'active' || busy || promotion || pmMode.value === 'off') return;
-        if (piece?.color === state.color) { pmFrom = pmFrom === square ? null : square; queued = null; }
-        else if (pmFrom) {
-          let promote = 'q';
-          if(board.get(pmFrom)?.type === 'p' && /[18]$/.test(square)){promote=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(promote))return;}
-          queued = {from:pmFrom,to:square,promotion:promote}; pmFrom = null;
-        } else clearPM();
+        const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const q=f+n,p=board.get(q);if(p?.color===state.color)own[q]=p;}
+        for(const m of queued){if(own[m.from]){own[m.to]={...own[m.from],type:m.promotion||own[m.from].type};delete own[m.from];}}
+        if(own[square]){if(pmMode.value==='single'&&queued.length){clearPM();if(piece?.color!==state.color){renderBoard();return;}}pmFrom=pmFrom===square?null:square;}
+        else if(pmFrom){
+          let promote;
+          if(own[pmFrom]?.type==='p'&&square[1]===(state.color==='w'?'8':'1')){promote=prompt('q / r / b / n','q');if(!['q','r','b','n'].includes(promote))return;}
+          if(pmMode.value==='single')queued=[];
+          if(queued.length<5)queued.push({from:pmFrom,to:square,...(promote?{promotion:promote}:{})});pmFrom=null;
+        }else clearPM();
         renderBoard(); return;
       }
       moveError = '';
@@ -169,6 +179,7 @@ async function submit(action, input = {}) {
   } catch (error) {
     failure = error.message;
     moveError = failure;
+    clearPM();
   } finally {
     if (active === generation) {
       busy = false;
