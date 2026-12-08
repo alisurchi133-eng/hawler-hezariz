@@ -14,7 +14,7 @@ function pmTap(sq){
  pmFrom=null;render();
 }
 function pmControls(){
- if(!['game','online'].includes(document.body.dataset.route))return;
+ if(!['game','online','computer'].includes(document.body.dataset.route)){const nav=document.querySelector('#shWork .navrow');if(nav)window.shabandBoardStyle?.menu(nav);return;}
  const isOnline=document.body.dataset.route==='online';
  const row=$('arenaActions'),nav=document.querySelector('#shWork .navrow');if(!row||!nav)return;
  const wrap=document.createElement('div');wrap.className='shGameMenu';
@@ -31,7 +31,7 @@ function pmControls(){
  add('× هەڵوەشاندنەوەی Pre-move',()=>{pmClear();render()});
  toggle.onclick=()=>{panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden))};
  document.addEventListener('click',e=>{if(!wrap.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
- wrap.append(toggle,panel);nav.prepend(wrap);refresh();$('arenaResign').hidden=true;
+ window.shabandBoardStyle?.add(panel);wrap.append(toggle,panel);nav.prepend(wrap);refresh();$('arenaResign').hidden=true;
  const style=document.createElement('style');style.textContent='#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}.shGameMenu{position:relative;flex:none}.shGameMenu>button{font-size:23px;color:#d4af37;min-width:44px}.shGameMenuPanel{position:absolute;right:0;top:calc(100% + 6px);width:min(250px,80vw);z-index:1000;background:#25221a;border:1px solid #9b7837;border-radius:12px;padding:8px;box-shadow:0 8px 24px #0008}.shGameMenuPanel button{display:block;width:100%;text-align:right;margin:3px 0;color:#f0d58a}.shGameMenuPanel button[aria-pressed=true]{border-color:#d4af37;background:#493b20}';document.head.append(style);
 }
 document.addEventListener('DOMContentLoaded',pmControls);
@@ -70,7 +70,7 @@ OPS.push(T("London System","w","1.d4 d5 2.Nf3 Nf6 3.Bf4 e6 4.e3 c5 5.c3 Nc6 6.Nb
 T("Evans Gambit","w","1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.b4 Bxb4 5.c3 Ba5 6.d4 exd4 7.O-O"),
 T("Scandinavian Defense","b","1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5 4.d4 Nf6 5.Nf3 c6"),
 T("Legal Trap","w","1.e4 e5 2.Nf3 Nc6 3.Bc4 d6 4.Nc3 Bg4 5.h3 Bh5 6.Nxe5 Bxd1 7.Bxf7+ Ke7 8.Nd5#","6.Nxe5=قوربانیدانی وەزیر بۆ مات"),T("Scholar’s Mate","w","1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6 4.Qxf7#","4.Qxf7#=مات لە f7"),T("Blackburne Shilling Trap","b","1.e4 e5 2.Nf3 Nc6 3.Bc4 Nd4 4.Nxe5 Qg5 5.Nxf7 Qxg2 6.Rf1 Qxe4+ 7.Be2 Nf3#","7...Nf3#=مات بە ئەسپ"),T("Stafford Gambit Trap","b","1.e4 e5 2.Nf3 Nf6 3.Nxe5 Nc6 4.Nxc6 dxc6 5.d3 Bc5 6.Bg5 Nxe4 7.Bxd8 Bxf2+ 8.Ke2 Bg4#","6...Nxe4=قوربانیدانی وەزیر"),T("Englund Gambit Trap","b","1.d4 e5 2.dxe5 Nc6 3.Nf3 Qe7 4.Bf4 Qb4+ 5.Bd2 Qxb2 6.Bc3 Bb4 7.Qd2 Bxc3 8.Qxc3 Qc1#","8...Qc1#=مات بە وەزیر"),T("Fool’s Mate","b","1.f3 e5 2.g4 Qh4#","2...Qh4#=مات لە دوو جولە"),T("Elephant Trap","b","1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Nbd7 5.cxd5 exd5 6.Nxd5 Nxd5 7.Bxd8 Bb4+ 8.Qd2 Bxd2+ 9.Kxd2 Kxd8","7...Bb4+=شاک و گەڕاندنەوەی وەزیر"),T("Lasker Trap","b","1.d4 d5 2.c4 e5 3.dxe5 d4 4.e3 Bb4+ 5.Bd2 dxe3 6.Bxb4 exf2+ 7.Ke2 fxg1=N+","7...fxg1=N+=گۆڕینی پاوەن بۆ ئەسپ بە شاک"));
-function shPiece(c,p){return '<img draggable="false" alt="'+c+p+'" style="width:100%;height:100%;object-fit:contain;pointer-events:none;display:block" src="https://lichess1.org/assets/piece/cburnett/'+c+p.toUpperCase()+'.svg">'}
+function shPiece(c,p){return '<img draggable="false" alt="'+c+p+'" style="width:100%;height:100%;object-fit:contain;pointer-events:none;display:block" src="'+(window.shabandBoardStyle?.piece(c,p)||('https://lichess1.org/assets/piece/cburnett/'+c+p.toUpperCase()+'.svg'))+'">'}
 function shWood(ctx,f=420){const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain(),b=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.075),ctx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.012));const n=ctx.createBufferSource(),ng=ctx.createGain(),filter=ctx.createBiquadFilter();n.buffer=b;filter.type='bandpass';filter.frequency.value=1500;ng.gain.value=.16;n.connect(filter).connect(ng).connect(ctx.destination);o.type='triangle';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*.55,t+.055);g.gain.setValueAtTime(.13,t);g.gain.exponentialRampToValueAtTime(.001,t+.085);o.connect(g).connect(ctx.destination);n.start(t);o.start(t);o.stop(t+.09)}
 const GL={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
 const PN={p:"پاوەن",n:"ئەسپ",b:"بیشۆپ",r:"قەڵا",q:"وەزیر",k:"شا"};
@@ -386,7 +386,7 @@ if(document.body.dataset.onlineKind==='friend' && invite){
 }
 
 // Shared board preferences
-(function(){const key='shaband-board-theme';function apply(v){document.documentElement.dataset.boardTheme=v;try{localStorage.setItem(key,v)}catch{}}let v='original';try{v=localStorage.getItem(key)||v}catch{}apply(v);const css=document.createElement('style');css.textContent='html[data-board-theme="green"] #bd .s.l{background:#eeeed2!important}html[data-board-theme="green"] #bd .s.d{background:#769656!important}html[data-board-theme="green"] #bd .s.lm{box-shadow:inset 0 0 0 100px #baca4480} @media(max-width:600px){#bd{width:min(100%,calc(100vw - 8px))!important;max-width:none!important;aspect-ratio:1;margin-inline:auto!important}}';document.head.append(css);document.addEventListener('DOMContentLoaded',()=>{const nav=document.querySelector('#shWork .navrow');if(!nav)return;const s=document.createElement('select');s.setAttribute('aria-label','Board theme');s.innerHTML='<option value="original">Board: Original</option><option value="green">Board: Green</option>';s.value=v;s.onchange=()=>apply(s.value);nav.append(s);});})();
+
 
 window.addEventListener('online',()=>{const u=authInstance?.currentUser;if(u&&!u.isAnonymous&&!trainingSession?.active)ratingStore?.syncRatings(firebaseApp,u).then(()=>trainingInfo()).catch(e=>console.warn('Rating retry',e));});
 
