@@ -105,6 +105,11 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(mate.result, '0-1');
   assert.match(mate.pgn, /Qh4#/);
   assert.equal((await request(white, game)).result, '0-1');
+  assert.deepEqual((await request(white,'/rating')).ratings,[{mode:'blitz',rating:1192,games:1}]);
+  assert.deepEqual((await request(black,'/rating')).ratings,[{mode:'blitz',rating:1208,games:1}]);
+  await request(black,game+'/resign',{},409);
+  assert.equal((await request(black,'/rating')).ratings[0].games,1);
+  assert.deepEqual((await request('Carol','/rating')).ratings,[]);
   const history = await request(white, '/history');
   assert.equal(history.games[0].id,first.id);
   assert.match(history.games[0].pgn,/Qh4#/);
@@ -155,4 +160,18 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(final.phase, 'finished');
   assert.equal(final.standings.reduce((sum, row) => sum + row.points, 0), 4);
   assert.equal(final.standings.every(row => row.byes <= 1), true);
+});
+
+test('Reconnect limits and clock precedence', async () => {
+ const {newGame,heartbeat,deadline,expire,play}=await import('./live-game.mjs');
+ for(const [time,ms] of [['10+0',60000],['3+2',30000],['5+3',30000]]){
+   let g=newGame({white:'A',black:'B'},time,1000);
+   g=heartbeat(g,'w',1000);g=heartbeat(g,'b',1001);
+   assert.equal(g.reconnectMs,ms);
+   g=heartbeat(g,'b',1000+ms-1);
+   assert.equal(deadline(g),1000+ms);
+   assert.equal(heartbeat(g,'w',1000+ms).reason,'disconnect');
+   assert.equal(expire(g,1000+ms).result,'0-1');
+   assert.equal(play(g,'w','move',{from:'e2',to:'e4',ply:0},1000+ms).match.result,'0-1');
+ }
 });
