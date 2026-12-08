@@ -8,19 +8,39 @@ export function newGame(pair, time, now) {
     status: 'active',
     turn_started_at: now,
     drawOffer: null,
+    reconnectMs: Number(time.split('+')[0])*60+40*match.incrementMs/1000 >= 600 ? 60000 : 30000,
+    seen: {},
   };
 }
 
-export function deadline(match) {
+function clockDeadline(match) {
   if (match.status !== 'active') return null;
   return match.turn_started_at + match[match.turn === 'w' ? 'white_time_ms' : 'black_time_ms'];
 }
 
+export function reconnectDeadline(match, color) {
+  return match.reconnectMs && Number.isFinite(match.seen?.w) && Number.isFinite(match.seen?.b) ? match.seen[color]+match.reconnectMs : Infinity;
+}
+export function deadline(match) {
+  if(match.status!=='active')return null;
+  return Math.min(clockDeadline(match),reconnectDeadline(match,'w'),reconnectDeadline(match,'b'));
+}
+export function heartbeat(match,color,now) {
+  if(match.status!=='active'||!match.reconnectMs)return match;
+  if(deadline(match)<=now)return expire(match,now);
+  return {...match,seen:{...match.seen,[color]:now}};
+}
 function finish(match, result, reason) {
   return { ...match, status: 'finished', result, reason, drawOffer: null };
 }
 
-export function expire(match) {
+export function expire(match, now=Date.now()) {
+  const w=reconnectDeadline(match,'w'),b=reconnectDeadline(match,'b'),clock=clockDeadline(match);
+  if(Math.min(w,b)<clock && Math.min(w,b)<=now){
+    const result=w<=now&&b<=now?'1/2-1/2':w<=now?'0-1':'1-0';
+    const active=match.turn==='w'?'white_time_ms':'black_time_ms';
+    return finish({...match,[active]:Math.max(0,clock-Math.min(w,b))},result,'disconnect');
+  }
   const color = match.turn;
   const board = new Chess(match.fen);
   const opponentHasPiece = board.board().flat().some(piece => piece && piece.type !== 'k' && piece.color !== color);
@@ -33,8 +53,10 @@ export function expire(match) {
 export function play(match, color, action, body, now) {
   now = Math.max(now, match.turn_started_at);
   const activeClock = match.turn === 'w' ? 'white_time_ms' : 'black_time_ms';
-  const remaining = Math.min(match[activeClock], deadline(match) - now);
-  if (remaining <= 0) return { match: expire(match) };
+  if(deadline(match)<=now)return {match:expire(match,now)};
+  match=heartbeat(match,color,now);
+  const remaining = Math.min(match[activeClock], clockDeadline(match) - now);
+  if (remaining <= 0) return { match: expire(match,now) };
   if (action === 'resign' || (action === 'draw' && match.drawOffer && match.drawOffer !== color)) {
     const result = action === 'draw' ? '1/2-1/2' : color === 'w' ? '0-1' : '1-0';
     return { match: finish({ ...match, [activeClock]: remaining }, result, action) };
