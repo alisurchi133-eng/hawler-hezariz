@@ -6,7 +6,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getFirestore,collection,query,where,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338'}),auth=getAuth(app),db=getFirestore(app),badge=document.getElementById('messageBadge');
+const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),auth=getAuth(app),db=getFirestore(app),badge=document.getElementById('messageBadge');
 let stops=[],generation=0;onAuthStateChanged(auth,u=>{const token=++generation;stops.forEach(f=>f());stops=[];badge.hidden=true;badge.textContent='';if(!u?.emailVerified||u.isAnonymous)return;const messages=new Set();function render(){let hidden=[];try{hidden=JSON.parse(localStorage.getItem('shaband-hidden-messages:'+u.uid)||'[]')}catch{}const count=[...messages].filter(id=>!hidden.includes(id)).length;badge.hidden=!count;badge.textContent='🔔 '+count;}
 for(const target of [u.uid,'all'])stops.push(onSnapshot(query(collection(db,'adminMessages'),where('target','==',target)),snap=>{if(token!==generation)return;for(const ch of snap.docChanges()){if(ch.type==='removed')messages.delete(ch.doc.id);else messages.add(ch.doc.id)}render()},console.warn));});
 </script></body></html>
