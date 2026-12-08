@@ -220,16 +220,19 @@
       "$to": {
         ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.uid === $to",
         "$from": {
-          ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && ((!newData.exists() && (auth.uid === $to || auth.uid === $from)) || (auth.uid === $from && $to !== $from && (root.child('friendPairs').child($from).child($to).child('status').val() === 'accepted' || root.child('friendPairs').child($to).child($from).child('status').val() === 'accepted') && root.child('timedRooms').child(newData.child('room').val()).child('white').val() === auth.uid && !root.child('timedRooms').child(newData.child('room').val()).child('black').exists())) && (!newData.exists() || (!root.child('playerBlocks').child($to).child($from).exists() && !root.child('playerBlocks').child($from).child($to).exists()))",
+          ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && ((!newData.exists() && (auth.uid === $to || auth.uid === $from)) || (auth.uid === $from && $to !== $from && (root.child('friendPairs').child($from).child($to).child('status').val() === 'accepted' || root.child('friendPairs').child($to).child($from).child('status').val() === 'accepted') && (((!newData.child('mode').exists() || newData.child('mode').val() === 'friend') && root.child('timedRooms').child(newData.child('room').val()).child('white').val() === auth.uid && !root.child('timedRooms').child(newData.child('room').val()).child('black').exists()) || (newData.child('mode').val() === 'champion' && root.child('championRooms').child(newData.child('room').val()).child('members').child(auth.uid).exists()) || (newData.child('mode').val() === 'team' && newData.child('room').val().matches(/^[A-F0-9]{16}$/))))) && (!newData.exists() || (!root.child('playerBlocks').child($to).child($from).exists() && !root.child('playerBlocks').child($from).child($to).exists()))",
           ".validate": "newData.hasChildren(['room','at'])",
           "room": {
-            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
+            ".validate": "newData.isString() && ((newData.parent().child('mode').val() === 'team' && newData.val().matches(/^[A-F0-9]{16}$/)) || (newData.parent().child('mode').val() !== 'team' && newData.val().matches(/^[a-f0-9]{32}$/)))"
           },
           "at": {
             ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 10000"
           },
           "$other": {
             ".validate": false
+          },
+          "mode": {
+            ".validate": "newData.val() === 'friend' || newData.val() === 'champion' || newData.val() === 'team'"
           }
         }
       }
