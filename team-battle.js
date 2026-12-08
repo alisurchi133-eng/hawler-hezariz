@@ -11,7 +11,12 @@ async function api(path='',body){
  const u=user;if(!u)throw Error('Sign in required');
  const token=await u.getIdToken();
  const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(10000)});
- const data=await res.json();if(!res.ok)throw Object.assign(Error(data.error||'Server unavailable'),{status:res.status});return data;
+ const data=await res.json().catch(()=>({}));if(!res.ok){
+ if(res.status===404&&data.error==='Endpoint not found')throw Object.assign(Error('Backend ـی یاریی تیمی هێشتا Deploy نەکراوە (3.9.0).'),{status:404});
+ if(res.status===401)throw Object.assign(Error('سەرڤەر توکنی ئەکاونتەکەی قبوڵ نەکرد؛ پەڕەکە نوێ بکەرەوە.'),{status:401});
+ if(res.status===403&&data.error==='Verified account required')throw Object.assign(Error('ئیمەیڵی ئەکاونت پشتڕاست نەکراوەتەوە.'),{status:403});
+ throw Object.assign(Error(data.error||('Server error '+res.status)),{status:res.status});
+ }return data;
 }
 const path=(action='')=>'/'+state.code+(action?'/'+action:'');
 function showSetup(){document.body.classList.remove('playing');state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
@@ -92,18 +97,23 @@ async function pollSignals(epoch){if(epoch!==voiceEpoch||!voiceSession||!state)r
 $('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
 $('voiceMic').onclick=()=>{if(!stream)return;const enabled=!stream.getAudioTracks().some(t=>t.enabled);stream.getAudioTracks().forEach(t=>t.enabled=enabled);$('voiceMic').textContent='🎙 مایک '+(enabled?'ON':'OFF')};
 window.addEventListener('pagehide',()=>{stopVoice(false)});
+async function checkBackend(epoch){
+ const el=$('backendInfo');el.hidden=false;el.textContent='پشکنینی سەرڤەر…';
+ try{const r=await fetch('https://shaband-api.alisurchi133.workers.dev/health',{cache:'no-store',signal:AbortSignal.timeout(7000)});const d=await r.json();if(epoch!==generation)return;const [major,minor]=String(d.version||'').split('.').map(Number);el.textContent=r.ok&&d.databaseConnected&&(major>3||(major===3&&minor>=9))?'✓ Backend '+d.version:'Backend '+(d.version||'—')+' · پێویستە Deploy ـی 3.9.0 بکرێت.';}catch(e){if(epoch===generation)el.textContent='پەیوەندی بە Backend سەرکەوتوو نەبوو.'}
+}
 onAuthStateChanged(auth,async u=>{
  const epoch=++generation;clearTimeout(timer);await stopVoice(false);if(epoch!==generation)return;
- user=null;busy=false;showSetup();$('setup').hidden=true;$('login').hidden=true;
+ user=null;busy=false;$('accountInfo').hidden=true;$('backendInfo').hidden=true;showSetup();$('setup').hidden=true;$('login').hidden=true;
  if(!u||u.isAnonymous){$('login').hidden=false;return message('لە پرۆفایل بە ئەکاونتی شابەند بچۆ ژوورەوە')}
  message('پشکنینی ئەکاونتەکەت…');
  try{
-   await u.reload();
-   const token=await u.getIdTokenResult(true);
+   let token=await u.getIdTokenResult();
+   if(token.claims.email_verified!==true){await u.reload();token=await u.getIdTokenResult(true);}
    if(epoch!==generation||auth.currentUser?.uid!==u.uid)return;
    if(token.claims.email_verified!==true){$('login').hidden=false;return message('چوونەژوورەوە سەرکەوتووە؛ تەنها ئیمەیڵەکەت لە پرۆفایل پشتڕاست بکەرەوە.')}
  }catch(e){if(epoch===generation){$('login').hidden=false;message('پشکنینی ئەکاونت سەرکەوتوو نەبوو: '+(e.code||e.message)+' · پەڕەکە نوێ بکەرەوە')}return}
- user=u;$('setup').hidden=false;
+ user=u;$('setup').hidden=false;$('accountInfo').hidden=false;$('accountInfo').textContent='✓ '+(u.displayName||u.email||'SHABAND');
+ void checkBackend(epoch);
 
  if(typeof Chess==='undefined'){ $('setup').hidden=true;return message('بۆرد بار نەبوو؛ پەڕەکە نوێ بکەرەوە'); }
  message('');const params=new URLSearchParams(location.search),incoming=params.get('room')||params.get('team');if(incoming)$('codeInput').value=incoming.toUpperCase();let saved;try{saved=sessionStorage.getItem(key())}catch{}
