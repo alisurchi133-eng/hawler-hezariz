@@ -83,7 +83,7 @@
           ".validate": "newData.isString() && newData.val().length <= 50"
         },
         "state": {
-          ".write": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && (auth != null && (data.parent().child('white').val() === auth.uid || data.parent().child('black').val() === auth.uid) && data.parent().child('black').exists() && data.child('result').val() === '' && newData.exists() && ((data.child('started').val() === false && newData.child('started').val() === true && newData.child('ply').val() === 0 && newData.child('at').val() <= now && newData.child('at').val() >= now - 10000) || (data.child('started').val() === true && newData.child('started').val() === true && ((newData.child('ply').val() === data.child('ply').val() + 1 && ((data.child('ply').val() % 2 === 0 && data.parent().child('white').val() === auth.uid) || (data.child('ply').val() % 2 === 1 && data.parent().child('black').val() === auth.uid)) && newData.child('at').val() <= now && newData.child('at').val() >= now - 10000) || (newData.child('ply').val() === data.child('ply').val() && newData.child('pgn').val() === data.child('pgn').val() && newData.child('w').val() === data.child('w').val() && newData.child('b').val() === data.child('b').val() && newData.child('at').val() === data.child('at').val())))))",
+          ".write": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && (auth != null && (data.parent().child('white').val() === auth.uid || data.parent().child('black').val() === auth.uid) && data.parent().child('black').exists() && data.child('result').val() === '' && newData.exists() && ((data.child('started').val() === false && newData.child('started').val() === true && newData.child('ply').val() === 0 && newData.child('at').val() <= now && newData.child('at').val() >= now - 10000) || (data.child('started').val() === true && newData.child('started').val() === true && ((newData.child('ply').val() === data.child('ply').val() + 1 && ((data.child('ply').val() % 2 === 0 && data.parent().child('white').val() === auth.uid) || (data.child('ply').val() % 2 === 1 && data.parent().child('black').val() === auth.uid)) && newData.child('at').val() <= now && newData.child('at').val() >= now - 10000) || (newData.child('ply').val() === data.child('ply').val() && newData.child('pgn').val() === data.child('pgn').val() && newData.child('w').val() === data.child('w').val() && newData.child('b').val() === data.child('b').val() && newData.child('at').val() === data.child('at').val()))))) && (newData.child('result').val() !== 'w wins by disconnect' || (data.parent().child('white').val() === auth.uid && data.parent().child('presence/w').isNumber() && data.parent().child('presence/b').isNumber() && data.parent().child('presence/w').val() > now - (data.parent().child('base').val() + 40 * data.parent().child('inc').val() >= 600000 ? 60000 : 30000) && data.parent().child('presence/b').val() <= now - (data.parent().child('base').val() + 40 * data.parent().child('inc').val() >= 600000 ? 60000 : 30000) && newData.child('ply').val() === data.child('ply').val() && newData.child('pgn').val() === data.child('pgn').val() && newData.child('w').val() === data.child('w').val() && newData.child('b').val() === data.child('b').val() && newData.child('at').val() === data.child('at').val())) && (newData.child('result').val() !== 'b wins by disconnect' || (data.parent().child('black').val() === auth.uid && data.parent().child('presence/b').isNumber() && data.parent().child('presence/w').isNumber() && data.parent().child('presence/b').val() > now - (data.parent().child('base').val() + 40 * data.parent().child('inc').val() >= 600000 ? 60000 : 30000) && data.parent().child('presence/w').val() <= now - (data.parent().child('base').val() + 40 * data.parent().child('inc').val() >= 600000 ? 60000 : 30000) && newData.child('ply').val() === data.child('ply').val() && newData.child('pgn').val() === data.child('pgn').val() && newData.child('w').val() === data.child('w').val() && newData.child('b').val() === data.child('b').val() && newData.child('at').val() === data.child('at').val()))",
           ".validate": "newData.hasChildren(['pgn', 'ply', 'w', 'b', 'at', 'started', 'result', 'offer']) && newData.child('pgn').isString() && newData.child('pgn').val().length <= 100000 && newData.child('ply').isNumber() && newData.child('w').isNumber() && newData.child('w').val() >= 0 && newData.child('b').isNumber() && newData.child('b').val() >= 0 && newData.child('at').isNumber() && newData.child('started').isBoolean() && newData.child('result').isString() && newData.child('result').val().length <= 80 && newData.child('offer').isString()"
         },
         "chat": {
@@ -98,6 +98,12 @@
           },
           "b": {
             ".write": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && (auth != null && data.parent().parent().child('black').val() === auth.uid)"
+          }
+        },
+        "presence": {
+          "$side": {
+            ".write": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && (($side === 'w' && data.parent().parent().child('white').val() === auth.uid) || ($side === 'b' && data.parent().parent().child('black').val() === auth.uid)) && newData.exists()",
+            ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 10000 && (!data.exists() || newData.val() >= data.val())"
           }
         }
       }
@@ -251,6 +257,15 @@
           "$other": {
             ".validate": false
           }
+        }
+      }
+    },
+    "championPresence": {
+      "$room": {
+        ".read": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && root.child('championRooms').child($room).child('members').child(auth.uid).exists()",
+        "$uid": {
+          ".write": "(auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous') && auth.uid === $uid && root.child('championRooms').child($room).child('members').child(auth.uid).exists() && newData.exists()",
+          ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 10000 && (!data.exists() || newData.val() >= data.val())"
         }
       }
     }
