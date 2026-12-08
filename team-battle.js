@@ -52,7 +52,7 @@ function drawBoard(){
  if(selected===sq)b.classList.add('selected');if(targets.some(m=>m.to===sq))b.classList.add('target');
  b.disabled=g.status!=='active';b.onclick=()=>tap(sq);squares.push(b)}$('board').replaceChildren(...squares);
 }
-function tap(sq){const g=state?.game;if(busy||!g||g.status!=='active'||g.turn!==g.color||promotions.length)return;const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
+function tap(sq){const g=state?.game;if(!g||g.status!=='active'||g.turn!==g.color||promotions.length)return;const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
  if(moves.length){if(moves.some(m=>m.promotion)){promotions=moves;renderPromotion();return}move(moves[0]);return}
  selected=board.get(sq)?.color===g.color&&selected!==sq?sq:null;drawBoard();
 }
@@ -63,15 +63,17 @@ function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(
  if(state.phase==='rest')$('phaseText').textContent='خولی دواتر: '+Math.max(0,Math.ceil((state.nextAt-state.serverNow-performance.now()+stamp)/1000))+' s';
 }
 setInterval(updateClocks,200);
-async function transact(fn){if(busy)return false;const epoch=generation;busy=true;try{const next=await fn();if(epoch!==generation)return false;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}render(next);try{sessionStorage.setItem(key(),state.code)}catch{}message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation)busy=false}}
-async function act(action,input={}){if(!state)return false;return transact(()=>api(path(action),input))}
+let stateQueue=Promise.resolve();
+function transact(fn){const epoch=generation;const task=stateQueue.then(()=>epoch===generation?runTransaction(fn,epoch):false);stateQueue=task.catch(()=>false);return task;}
+async function runTransaction(fn,epoch){busy=true;try{const next=await fn();if(epoch!==generation)return false;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}render(next);try{sessionStorage.setItem(key(),state.code)}catch{}message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation)busy=false}}
+async function act(action,input={}){if(!state)return false;const target=path(action);return transact(()=>api(target,input))}
 async function refresh(epoch){if(epoch!==generation)return;try{if(state&&!busy)await transact(()=>api(path()));}finally{if(epoch===generation)timer=setTimeout(()=>refresh(epoch),1800)}}
 $('create').onclick=()=>transact(()=>api('',{size:+$('size').value,rounds:+$('rounds').value,time:$('time').value,team:$('createTeam').value}));
 $('join').onclick=()=>{const c=$('codeInput').value.trim().toUpperCase();if(!/^[A-F0-9]{16}$/.test(c))return message('کۆد هەڵەیە');transact(()=>api('/'+c+'/join',{team:$('joinTeam').value}))};
 $('chooseA').onclick=()=>act('team',{team:'A'});$('chooseB').onclick=()=>act('team',{team:'B'});
 $('start').onclick=()=>act('start');$('leave').onclick=()=>{if(confirm('لە ژوور دەردەچیت؟'))act('leave')};
 $('copy').onclick=async()=>{if(!state)return;try{await navigator.clipboard.writeText(new URL('team-battle.html?room='+state.code,location.href).href);message('لینک کۆپی کرا')}catch{message('کۆدی ژوور: '+state.code)}};
-$('flip').onclick=()=>{flipped=!flipped;drawBoard()};$('draw').onclick=()=>act('draw',{round:state.round});$('resign').onclick=()=>{if(confirm('واز لە یاری دەهێنیت؟'))act('resign',{round:state.round})};
+$('flip').onclick=()=>{flipped=!flipped;boardKey=[state.round,state.game.fen,state.game.status,flipped].join(':');drawBoard()};$('draw').onclick=()=>act('draw',{round:state.round});$('resign').onclick=()=>{if(confirm('واز لە یاری دەهێنیت؟'))act('resign',{round:state.round})};
 $('chatForm').onsubmit=async e=>{e.preventDefault();const text=$('message').value.trim();if(text&&await act('chat',{text}))$('message').value=''};
 let voiceSession=null,stream=null,peers=new Map(),signalTimer=null,cursor=0,voiceEpoch=0;
 const voiceStatus=t=>$('voiceStatus').textContent=t;
@@ -87,12 +89,12 @@ async function syncPeers(){if(!voiceSession||!state)return;const active=new Map(
  for(const m of active.values()){const p=makePeer(m);if(!p||p.offered||state.me>m.uid)continue;p.offered=true;p.chain=p.chain.then(async()=>{await p.pc.setLocalDescription(await p.pc.createOffer());await sendSignal(p,{sdp:p.pc.localDescription.toJSON()})}).catch(e=>{if(peers.get(p.uid)===p){closePeer(p.uid);voiceStatus(e.message)}})}
 }
 async function pollSignals(epoch){if(epoch!==voiceEpoch||!voiceSession||!state)return;try{const {signals}=await api(path('signals')+'?after='+cursor);if(epoch!==voiceEpoch)return;for(const s of signals){cursor=Math.max(cursor,s.id);const m=state.members.find(m=>m.uid===s.sender&&m.voice===s.sender_session);if(!m)continue;const p=makePeer(m);if(!p)continue;p.chain=p.chain.then(async()=>{const d=s.data;if(d.sdp){await p.pc.setRemoteDescription(d.sdp);for(const i of p.ice.splice(0))await p.pc.addIceCandidate(i);if(d.sdp.type==='offer'){await p.pc.setLocalDescription(await p.pc.createAnswer());await sendSignal(p,{sdp:p.pc.localDescription.toJSON()})}}else if(d.ice){if(p.pc.remoteDescription)await p.pc.addIceCandidate(d.ice);else p.ice.push(d.ice)}}).catch(e=>voiceStatus(e.message))}}catch(e){if(epoch===voiceEpoch)voiceStatus(e.message)}finally{if(epoch===voiceEpoch)signalTimer=setTimeout(()=>pollSignals(epoch),1000)}}
-$('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state||busy)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
+$('voiceJoin').onclick=async()=>{if(voiceSession){await stopVoice();return}if(!state)return;const epoch=++voiceEpoch,room=state.code;try{const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});if(epoch!==voiceEpoch||state?.code!==room){media.getTracks().forEach(t=>t.stop());return}stream=media;stream.getAudioTracks().forEach(t=>t.enabled=false);voiceSession=crypto.randomUUID();if(!await act('voice',{session:voiceSession})){await stopVoice(false);return}$('voiceJoin').textContent='🎧 دەرچوون لە دەنگ';$('voiceMic').disabled=false;voiceStatus('مایک داخراوە؛ بۆ قسەکردن چالاکی بکە');pollSignals(epoch)}catch(e){await stopVoice(false);voiceStatus(e.message)}};
 $('voiceMic').onclick=()=>{if(!stream)return;const enabled=!stream.getAudioTracks().some(t=>t.enabled);stream.getAudioTracks().forEach(t=>t.enabled=enabled);$('voiceMic').textContent='🎙 مایک '+(enabled?'ON':'OFF')};
 window.addEventListener('pagehide',()=>{stopVoice(false)});
 onAuthStateChanged(auth,async u=>{const epoch=++generation;clearTimeout(timer);await stopVoice(false);user=u;busy=false;showSetup();$('login').hidden=true;if(!u||u.isAnonymous||!u.emailVerified){$('setup').hidden=true;$('login').hidden=false;return message('بە ئەکاونتێکی پشتڕاستکراوە بچۆ ژوورەوە')}
  if(typeof Chess==='undefined')return message('بۆرد بار نەبوو');
- message('');const incoming=new URLSearchParams(location.search).get('room');if(incoming)$('codeInput').value=incoming.toUpperCase();let saved;try{saved=sessionStorage.getItem(key())}catch{}
+ message('');const params=new URLSearchParams(location.search),incoming=params.get('room')||params.get('team');if(incoming)$('codeInput').value=incoming.toUpperCase();let saved;try{saved=sessionStorage.getItem(key())}catch{}
  if(/^[A-F0-9]{16}$/.test(saved||'')&&(!incoming||incoming.toUpperCase()===saved)){if(!await transact(()=>api('/'+saved))){try{sessionStorage.removeItem(key())}catch{}}}
  if(epoch===generation)refresh(epoch);
 });
