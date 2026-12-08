@@ -28,7 +28,7 @@ export function deadline(match) {
 export function heartbeat(match,color,now) {
   if(match.status!=='active'||!match.reconnectMs)return match;
   if(deadline(match)<=now)return expire(match,now);
-  return {...match,seen:{...match.seen,[color]:now}};
+  return {...match,seen:{...match.seen,[color]:Math.max(now,match.seen?.[color]||0)}};
 }
 function finish(match, result, reason) {
   return { ...match, status: 'finished', result, reason, drawOffer: null };
@@ -37,7 +37,7 @@ function finish(match, result, reason) {
 export function expire(match, now=Date.now()) {
   const w=reconnectDeadline(match,'w'),b=reconnectDeadline(match,'b'),clock=clockDeadline(match);
   if(Math.min(w,b)<clock && Math.min(w,b)<=now){
-    const result=w<=now&&b<=now?'1/2-1/2':w<=now?'0-1':'1-0';
+    const result=w===b?'1/2-1/2':w<b?'0-1':'1-0';
     const active=match.turn==='w'?'white_time_ms':'black_time_ms';
     return finish({...match,[active]:Math.max(0,clock-Math.min(w,b))},result,'disconnect');
   }
