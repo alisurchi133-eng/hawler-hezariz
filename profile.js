@@ -10,6 +10,7 @@ if(teamMode){
  async email(email,password){await setPersistence(auth,browserLocalPersistence);return signInWithEmailAndPassword(auth,email,password)},
  async google(){await setPersistence(auth,browserLocalPersistence);return signInWithPopup(auth,new GoogleAuthProvider())}};
  window.__shabandAuthReady=Promise.resolve({session});
+ window.shabandOpenInvites=async(mode,room)=>(await import('./friend-challenge.js?v=410')).openChallenge(mode,room);
  window.__shabandPersistentShell=true;
 }
 function openTeamFrame(u){
