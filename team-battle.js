@@ -50,7 +50,7 @@ function render(next){
   for(let i=members.length;i<state.size;i++){const li=document.createElement('li');li.className='muted';li.textContent='—';list.append(li);}
   const choose=$('choose'+t);choose.hidden=state.phase!=='lobby';choose.disabled=state.myTeam===t||members.length>=state.size;choose.textContent=state.myTeam===t?'✓ تیم '+t:'هەڵبژاردنی تیم '+t;
  }
- $('start').hidden=state.phase!=='lobby'||state.host!==state.me;$('start').disabled=state.members.length!==2*state.size;
+ $('inviteFriends').hidden=state.phase!=='lobby';$('start').hidden=state.phase!=='lobby'||state.host!==state.me;$('start').disabled=state.members.length!==2*state.size;
  $('leave').hidden=state.phase!=='lobby';
  $('phaseText').textContent=state.phase==='lobby'?'چاوەڕوانی پڕبوونی تیمەکان':state.phase==='rest'?'پشوو بۆ خولی دواتر — '+Math.max(0,Math.ceil((state.nextAt-state.serverNow)/1000))+'s':state.phase==='finished'?(state.winner==='draw'?'🏆 یەکسانی':'🏆 Team '+state.winner+' براوەیە'):'خول '+state.round+' بەردەوامە';
  $('resultPanel').hidden=state.phase==='lobby';$('roundResults').replaceChildren();for(const r of state.results){const el=document.createElement('span');el.textContent='R'+r.round+' · A '+r.A+' : '+r.B+' B';$('roundResults').append(el)}
@@ -97,6 +97,7 @@ $('create').onclick=()=>transact(()=>api('',{size:+$('size').value,rounds:+$('ro
 $('join').onclick=()=>{const c=$('codeInput').value.trim().toUpperCase();if(!/^[A-F0-9]{16}$/.test(c))return message('کۆد هەڵەیە');transact(()=>api('/'+c+'/join',{team:$('joinTeam').value}))};
 $('chooseA').onclick=()=>act('team',{team:'A'});$('chooseB').onclick=()=>act('team',{team:'B'});
 $('start').onclick=()=>act('start');$('leave').onclick=()=>{if(confirm('لە ژوور دەردەچیت؟'))act('leave')};
+$('inviteFriends').onclick=async()=>{try{if(!state||state.phase!=='lobby')throw Error('ژووری چاوەڕوانی بەردەست نییە');if(!window.parent.shabandOpenInvites)throw Error('لیستی هاوڕێکان هێشتا بار نەبوو؛ دووبارە هەوڵ بدە');await window.parent.shabandOpenInvites('team',state.code)}catch(e){message(e.message)}};
 $('copy').onclick=async()=>{if(!state)return;try{await navigator.clipboard.writeText(new URL('team-battle.html?room='+state.code,location.href).href);message('لینک کۆپی کرا')}catch{message('کۆدی ژوور: '+state.code)}};
 $('flip').onclick=()=>{flipped=!flipped;boardKey=[state.round,state.game.fen,state.game.status,flipped].join(':');drawBoard()};$('draw').onclick=()=>act('draw',{round:state.round});$('resign').onclick=()=>{if(confirm('واز لە یاری دەهێنیت؟'))act('resign',{round:state.round})};
 $('chatForm').onsubmit=async e=>{e.preventDefault();const text=$('message').value.trim();if(text&&await act('chat',{text}))$('message').value=''};
