@@ -17,14 +17,12 @@ function ui(){
  const inbox=btn('🔔 چالێنج',()=>showInbox());inbox.id='challengeInboxButton';inbox.hidden=true;document.body.append(inbox);
 }
 function updateBadge(){ui();const count=items.filter(v=>now()-v.at<300000).length;const b=document.getElementById('challengeInboxButton');b.hidden=!count;b.textContent='🔔 چالێنج ('+count+')';}
-function launch(mode,room){
- const next=mode==='team'?'profile.html?team=1&room='+encodeURIComponent(room):mode==='champion'?'champion.html?room='+encodeURIComponent(room):'friend.html?invite='+encodeURIComponent(room);
- if(document.body.classList.contains('live')||document.body.classList.contains('playing')||document.body.classList.contains('team-host')){if(!confirm('یاریی ئێستات بەجێبهێڵیت و بچیتە ژووری نوێ؟'))return false;}
- location.href=next;return true;
+function destination(mode,room){
+ return mode==='team'?'profile.html?team=1&room='+encodeURIComponent(room):mode==='champion'?'champion.html?room='+encodeURIComponent(room):'friend.html?invite='+encodeURIComponent(room);
 }
 function showInbox(){ui();activePicker++;document.getElementById('challengeTitle').textContent='چالێنجەکان';summary.textContent='بانگهێشتی نوێ';body.replaceChildren();const u=user;
  for(const item of items.filter(v=>now()-v.at<300000)){const row=el('article'),label=el('span',names[item.mode]||names.friend);row.append(label);get(ref(db,'publicPlayers/'+item.sender)).then(s=>{label.textContent=(s.val()?.name||'هاوڕێ')+' · '+(names[item.mode]||names.friend)}).catch(()=>{});
- row.append(btn('قبوڵکردن',async()=>{if(auth.currentUser?.uid!==u?.uid)throw Error('Sign in required');if(now()-item.at>=300000)throw Error('بانگهێشت بەسەرچووە');if(!confirm('بانگهێشت قبوڵ بکەیت؟'))return;const current=await get(ref(db,'friendInvites/'+u.uid+'/'+item.sender));if(current.val()?.room!==item.room||current.val()?.at!==item.at)throw Error('بانگهێشت گۆڕاوە');if(launch(item.mode,item.room))await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));}),btn('ڕەتکردنەوە',async()=>{await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));row.remove()}));body.append(row)}
+ row.append(btn('قبوڵکردن',async()=>{if(auth.currentUser?.uid!==u?.uid)throw Error('Sign in required');if(now()-item.at>=300000)throw Error('بانگهێشت بەسەرچووە');if(!confirm('بانگهێشت قبوڵ بکەیت؟'))return;const current=await get(ref(db,'friendInvites/'+u.uid+'/'+item.sender));if(current.val()?.room!==item.room||current.val()?.at!==item.at)throw Error('بانگهێشت گۆڕاوە');if((document.body.classList.contains('live')||document.body.classList.contains('playing')||document.body.classList.contains('team-host'))&&!confirm('یاریی ئێستات بەجێبهێڵیت؟'))return;await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));location.href=destination(item.mode,item.room);}),btn('ڕەتکردنەوە',async()=>{await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));row.remove()}));body.append(row)}
  if(!body.children.length)body.append(el('p','هیچ چالێنجێکی نوێ نییە'));if(!dialog.open)dialog.showModal();
 }
 export async function openChallenge(mode,room){
