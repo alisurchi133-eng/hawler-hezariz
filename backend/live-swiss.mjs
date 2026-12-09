@@ -1,3 +1,4 @@
+import {ratingTables,deltaSQL} from "./rating-policy.mjs";
 import { standings } from './swiss.mjs';
 import { planRound } from './round-plan.mjs';
 import { completeRound } from './round-completion.mjs';
@@ -127,12 +128,7 @@ async function markRefund(db,event,user,input,now) {
   const result=await db.prepare('UPDATE swiss_events SET data=?, revision=revision+1 WHERE code=? AND revision=?').bind(JSON.stringify(data),event.code,event.revision).run();
   return changes(result)?ok({code:event.code}):error('Tournament changed, retry',409);
 }
-async function ratingTables(db){
-  await db.batch([
-    db.prepare("CREATE TABLE IF NOT EXISTS swiss_ratings(uid TEXT NOT NULL,mode TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 1200,games INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(uid,mode))"),
-    db.prepare("CREATE TABLE IF NOT EXISTS swiss_rating_results(game_id TEXT PRIMARY KEY,mode TEXT NOT NULL,white_uid TEXT NOT NULL,black_uid TEXT NOT NULL,white_delta INTEGER NOT NULL,black_delta INTEGER NOT NULL,created INTEGER NOT NULL)")
-  ]);
-}
+const quote=s=>"'"+String(s).replace(/'/g,"''")+"'";
 async function saveGame(db, game, next, move, now) {
   const update = db.prepare(
     "UPDATE swiss_games SET data = ?, status = ?, deadline = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND status = 'active'",
@@ -151,11 +147,13 @@ async function saveGame(db, game, next, move, now) {
     const guard="EXISTS (SELECT 1 FROM swiss_games WHERE id=? AND revision=? AND status='active') AND NOT EXISTS (SELECT 1 FROM swiss_rating_results WHERE game_id=?)";
     const args=[game.id,game.revision,game.id];
     for(const uid of [next.white_uid,next.black_uid])statements.push(db.prepare("INSERT INTO swiss_ratings(uid,mode) SELECT ?,? WHERE "+guard+" ON CONFLICT(uid,mode) DO NOTHING").bind(uid,mode,...args));
-    const w=next.result==='1-0'?8:next.result==='0-1'?-8:0,b=-w;
-    // Record the actual applied change, including the rating floor.
-    statements.push(db.prepare("INSERT INTO swiss_rating_results(game_id,mode,white_uid,black_uid,white_delta,black_delta,created) SELECT ?,?,?,?,MAX(100-(SELECT rating FROM swiss_ratings WHERE uid=? AND mode=?),?),MAX(100-(SELECT rating FROM swiss_ratings WHERE uid=? AND mode=?),?),? WHERE "+guard)
-      .bind(game.id,mode,next.white_uid,next.black_uid,next.white_uid,mode,w,next.black_uid,mode,b,now,...args));
-    for(const [uid,delta] of [[next.white_uid,w],[next.black_uid,b]])statements.push(db.prepare("UPDATE swiss_ratings SET rating=MAX(100,rating+?),games=games+1 WHERE uid=? AND mode=? AND EXISTS(SELECT 1 FROM swiss_games WHERE id=? AND revision=? AND status='active') AND EXISTS(SELECT 1 FROM swiss_rating_results WHERE game_id=?)").bind(delta,uid,mode,...args));
+    const wr="(SELECT rating FROM swiss_ratings WHERE uid="+quote(next.white_uid)+" AND mode="+quote(mode)+")",br="(SELECT rating FROM swiss_ratings WHERE uid="+quote(next.black_uid)+" AND mode="+quote(mode)+")";
+    const w=deltaSQL(wr,br,next.result,'w'),b=deltaSQL(wr,br,next.result,'b');
+    const hold=next.result==='1-0'?`(${br}-${wr}>=400)`:next.result==='0-1'?`(${wr}-${br}>=400)`:'0';
+    const wd=`MAX(100-${wr},MIN(4000-${wr},${w}))`,bd=`MAX(100-${br},MIN(4000-${br},${b}))`;
+    statements.push(db.prepare(`INSERT INTO rating_review(game_id,mode,white_uid,black_uid,white_rating,black_rating,white_delta,black_delta,result,status,created) SELECT ?,?,?,?,${wr},${br},${wd},${bd},?,'pending',? WHERE ${guard} AND ${hold} ON CONFLICT(game_id) DO NOTHING`).bind(game.id,mode,next.white_uid,next.black_uid,next.result,now,...args));
+    statements.push(db.prepare(`INSERT INTO swiss_rating_results(game_id,mode,white_uid,black_uid,white_delta,black_delta,created) SELECT ?,?,?,?,${wd},${bd},? WHERE ${guard} AND NOT EXISTS(SELECT 1 FROM rating_review WHERE game_id=?)`).bind(game.id,mode,next.white_uid,next.black_uid,now,...args,game.id));
+    for(const [uid,col] of [[next.white_uid,'white_delta'],[next.black_uid,'black_delta']])statements.push(db.prepare(`UPDATE swiss_ratings SET rating=MAX(100,MIN(4000,rating+(SELECT ${col} FROM swiss_rating_results WHERE game_id=?))),games=games+1 WHERE uid=? AND mode=? AND EXISTS(SELECT 1 FROM swiss_games WHERE id=? AND revision=? AND status='active') AND EXISTS(SELECT 1 FROM swiss_rating_results WHERE game_id=?)`).bind(game.id,uid,mode,...args));
   }
   statements.push(update);
   const results=await db.batch(statements);
