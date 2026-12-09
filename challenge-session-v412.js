@@ -37,18 +37,20 @@ function showInbox(){ui();activePicker++;document.getElementById('challengeTitle
  row.append(btn('قبوڵکردن',async()=>{if(auth.currentUser?.uid!==u?.uid)throw Error('Sign in required');if(now()-item.at>=300000)throw Error('بانگهێشت بەسەرچووە');if(!confirm('بانگهێشت قبوڵ بکەیت؟'))return;const current=await get(ref(db,'friendInvites/'+u.uid+'/'+item.sender));if(current.val()?.room!==item.room||current.val()?.at!==item.at)throw Error('بانگهێشت گۆڕاوە');if((document.body.classList.contains('live')||document.body.classList.contains('playing')||document.body.classList.contains('team-host'))&&!confirm('یاریی ئێستات بەجێبهێڵیت؟'))return;await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));location.href=destination(item.mode,item.room);}),btn('ڕەتکردنەوە',async()=>{await remove(ref(db,'friendInvites/'+u.uid+'/'+item.sender));row.remove()}));body.append(row)}
  if(!body.children.length)body.append(el('p','هیچ چالێنجێکی نوێ نییە'));if(!dialog.open)dialog.showModal();
 }
-export async function openChallenge(mode,room){
+export async function openChallenge(mode,room,options={}){
  if(!boot)throw Error('Challenge connection not initialized');await boot;
  ui();if(!names[mode]||!(mode==='team'?/^[A-F0-9]{16}$/:/^[a-f0-9]{32}$/).test(room||''))throw Error('سەرەتا ژوور دروست بکە');
  await auth.authStateReady();const u=auth.currentUser;if(!u||u.isAnonymous)throw Error('بە هەمان ئەکاونتی شابەند بچۆ ژوورەوە');if(!u.emailVerified){await u.reload();await u.getIdToken(true);if(!u.emailVerified)throw Error('ئیمەیڵەکەت پشتڕاست بکەرەوە');}
+ const checkRoom=()=>{if(typeof options.getRoom!=='function')return null;const current=options.getRoom();if(!current||current.code!==room||!current.members?.includes(u.uid))throw Error('تۆ ئەندامی ئەم ژوورە نیت');if(!current.open)throw Error('ژوور پڕە یان یاری دەستی پێکردووە');return current;};
+ checkRoom();
  const e=++activePicker;document.getElementById('challengeTitle').textContent='هاوڕێکانم · '+names[mode];summary.textContent='گەڕان بەدوای هاوڕێ سەرهێڵەکان…';body.replaceChildren();if(!dialog.open)dialog.showModal();
  try{
  const blocks=(await get(ref(db,'playerBlocks/'+u.uid))).val()||{};
- const snap=await get(query(ref(db,'publicPlayers'),orderByKey(),limitToFirst(500))),rows=[];snap.forEach(c=>{if(c.key!==u.uid&&!blocks[c.key])rows.push([c.key,c.val()?.name||'Player'])});let count=0,readErrors=0;
+ const snap=await get(query(ref(db,'publicPlayers'),orderByKey(),limitToFirst(500))),rows=[];snap.forEach(c=>{if(c.key!==u.uid&&!blocks[c.key]&&!checkRoom()?.members.includes(c.key))rows.push([c.key,c.val()?.name||'Player'])});let count=0,readErrors=0;
  for(let i=0;i<rows.length;i+=12){
  const found=await Promise.all(rows.slice(i,i+12).map(async([id,name])=>{try{const p=await get(ref(db,pair(u.uid,id)));if(p.val()?.status!=='accepted')return null;const s=await get(ref(db,'friendPresence/'+id));return online(s.val())?{id,name}:null}catch(e){readErrors++;console.warn('Friend lookup',e.code||e.message);return null}}));
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
- for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span','🟢 '+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';}));body.append(row)}
+ for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span','🟢 '+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));}));body.append(row)}
  }
  if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی سەرهێڵ لە لیستەکە نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێی سەرهێڵ'+(rows.length>=499?' · 500 ناوی یەکەم پشکنران':'')+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
  }catch(e){summary.textContent='هەڵە: '+e.message;}
