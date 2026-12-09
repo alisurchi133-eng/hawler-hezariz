@@ -1,3 +1,4 @@
+import {mountRating} from './rating-portal-v420.js';
 import {getFirestore,doc,getDocFromServer} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import {syncRatings,deleteRatings} from './hybrid-rating.js';
 import {readProfile,saveProfile,deleteProfile} from './hybrid-profile.js';
@@ -5,6 +6,7 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase
 import {getAuth,onAuthStateChanged,sendEmailVerification,reload,sendPasswordResetEmail,deleteUser,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,signOut,updateProfile,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getDatabase,ref,get,set,remove,query,limitToLast} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 const app=initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'}),db=getDatabase(app),auth=getAuth(app),$=id=>document.getElementById(id);let user,level='beginner',epoch=0;const msg=t=>$('status').textContent=t;function line(id,t){const p=document.createElement('p');p.textContent=t;$(id).append(p)}const teamParams=new URLSearchParams(location.search),teamMode=teamParams.get('team')==='1';
+if(!teamMode)mountRating(auth);
 if(teamMode){
  const session={ready:auth.authStateReady(),get currentUser(){return auth.currentUser},watch:callback=>onAuthStateChanged(auth,callback),
  async email(email,password){await setPersistence(auth,browserLocalPersistence);return signInWithEmailAndPassword(auth,email,password)},
