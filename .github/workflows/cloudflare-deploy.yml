@@ -31,4 +31,4 @@ jobs:
           npx wrangler deploy --keep-vars
       - name: Check health
         run: |
-          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.12.0" and .databaseConnected and .tablesReady and .swissTablesReady and .fibPayments == "disabled" and .fibPayout == "disabled"'
+          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.12.1" and .databaseConnected and .tablesReady and .swissTablesReady and .fibPayments == "disabled" and .fibPayout == "disabled"'
