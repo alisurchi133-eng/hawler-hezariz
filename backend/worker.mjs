@@ -5,7 +5,8 @@ import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
 import {teamApi,advanceTeamScheduled} from "./team-battle.mjs";
 import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
-const VERSION="3.12.0";
+const VERSION="3.12.1";
+const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
 function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
@@ -31,7 +32,7 @@ const keys=await signingKeys(),jwk=keys.find(k=>k.kid===header.kid);if(!jwk)thro
 const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
 if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
 if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
-return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===env.PAYMENT_ADMIN_UID,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
+return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===OWNER_UID&&payload.email_verified===true,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
 }
 export default {
 async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB),cleanRatingProof(env.DB)]));},
@@ -45,6 +46,10 @@ const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
 const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
 return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+}
+if(url.pathname==="/api/admin/access"&&request.method==="GET"){
+ let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+ return user.isAdmin?json({admin:true}):json({error:"Administrator required"},403);
 }
 if(url.pathname.startsWith("/api/rating/")){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
