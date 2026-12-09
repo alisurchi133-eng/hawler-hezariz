@@ -8,13 +8,21 @@ export async function ratingApi(req,env,user,path){
  const db=env.DB;await ratingTables(db);
  const now=Date.now(),admin=user.isAdmin;
  // Retain evidence only while awaiting review, for at most 14 days.
- await db.prepare("UPDATE rating_import SET status='expired',proof1=NULL,proof2=NULL WHERE status='pending' AND created<?").bind(now-14*86400000).run();
+ await db.prepare("UPDATE rating_import SET status='expired',proof1=NULL,proof2=NULL,email='' WHERE status='pending' AND created<?").bind(now-14*86400000).run();
  if(req.method==='GET'){
   if(path==='/me'){
    const claim=await db.prepare("SELECT username,method,rapid,blitz,status,created,reviewed,note FROM rating_import WHERE uid=?").bind(user.uid).first();
    const ratings=(await db.prepare("SELECT mode,rating,games FROM swiss_ratings WHERE uid=? ORDER BY mode").bind(user.uid).all()).results;
    const pending=(await db.prepare("SELECT game_id,mode,white_uid,black_uid,white_delta,black_delta FROM rating_review WHERE status='pending' AND (white_uid=? OR black_uid=?) ORDER BY created DESC LIMIT 30").bind(user.uid,user.uid).all()).results;
    return ok({claim,ratings,pending:pending.map(r=>({game_id:r.game_id,mode:r.mode,delta:r.white_uid===user.uid?r.white_delta:r.black_delta}))});
+  }
+  if(path==='/leaderboard'){
+   const mode=new URL(req.url).searchParams.get('mode');
+   if(!['rapid','blitz'].includes(mode))return err('Invalid mode');
+   const rows=(await db.prepare("SELECT COALESCE(NULLIF(p.display_name,''),'Player · '||substr(r.uid,-6)) AS name,r.rating,r.games FROM swiss_ratings r LEFT JOIN players p ON p.uid=r.uid WHERE r.mode=? AND r.games>0 ORDER BY r.rating DESC,r.games DESC,r.uid LIMIT 100").bind(mode).all()).results;
+   const mine=await db.prepare("SELECT rating,games FROM swiss_ratings WHERE uid=? AND mode=?").bind(user.uid,mode).first();
+   const history=(await db.prepare("SELECT game_id,CASE WHEN white_uid=? THEN white_delta ELSE black_delta END AS delta,created FROM swiss_rating_results WHERE mode=? AND (white_uid=? OR black_uid=?) ORDER BY created DESC LIMIT 20").bind(user.uid,mode,user.uid,user.uid).all()).results;
+   return ok({rows,mine,history});
   }
   if(!admin)return err('Administrator required',403);
   if(path==='/requests')return ok({requests:(await db.prepare("SELECT uid,username,email,method,rapid,blitz,created FROM rating_import WHERE status='pending' ORDER BY created LIMIT 50").all()).results});
@@ -40,18 +48,18 @@ export async function ratingApi(req,env,user,path){
   return r.meta.changes?ok({submitted:true}):err('Existing request',409);
  }
  if(path==='/withdraw'){
-  await db.prepare("UPDATE rating_import SET status='withdrawn',proof1=NULL,proof2=NULL,reviewed=? WHERE uid=? AND status='pending'").bind(now,user.uid).run();return ok({withdrawn:true});
+  await db.prepare("UPDATE rating_import SET status='withdrawn',proof1=NULL,proof2=NULL,email='',reviewed=? WHERE uid=? AND status='pending'").bind(now,user.uid).run();return ok({withdrawn:true});
  }
  if(!admin)return err('Administrator required',403);
  const note=typeof b.note==='string'?b.note.slice(0,500):'';
  if(path==='/decide'){
   if(typeof b.uid!=='string'||!['approve','reject'].includes(b.decision)||!Number.isInteger(b.created))return err('Invalid decision');
   if(b.decision==='reject'){
-   const x=await db.prepare("UPDATE rating_import SET status='rejected',proof1=NULL,proof2=NULL,reviewed=?,reviewer=?,note=? WHERE uid=? AND created=? AND status='pending'").bind(now,user.uid,note,b.uid,b.created).run();return x.meta.changes?ok({reviewed:true}):err('Request changed',409);
+   const x=await db.prepare("UPDATE rating_import SET status='rejected',proof1=NULL,proof2=NULL,email='',reviewed=?,reviewer=?,note=? WHERE uid=? AND created=? AND status='pending'").bind(now,user.uid,note,b.uid,b.created).run();return x.meta.changes?ok({reviewed:true}):err('Request changed',409);
   }
   if(!validRating(b.rapid)||!validRating(b.blitz)||b.confirmed!==true)return err('Confirm ownership and both ratings');
   const guard="uid=? AND created=? AND status='pending' AND NOT EXISTS(SELECT 1 FROM swiss_ratings WHERE uid=? AND mode IN ('rapid','blitz') AND games>0) AND "+pendingGames+" AND NOT EXISTS(SELECT 1 FROM rating_import x WHERE x.username=rating_import.username AND x.status='approved' AND x.uid<>rating_import.uid)";
-  const batch=[db.prepare("UPDATE rating_import SET status='approved',rapid=?,blitz=?,proof1=NULL,proof2=NULL,reviewed=?,reviewer=?,note=? WHERE "+guard).bind(b.rapid,b.blitz,now,user.uid,note,b.uid,b.created,b.uid,b.uid,b.uid)];
+  const batch=[db.prepare("UPDATE rating_import SET status='approved',rapid=?,blitz=?,proof1=NULL,proof2=NULL,email='',reviewed=?,reviewer=?,note=? WHERE "+guard).bind(b.rapid,b.blitz,now,user.uid,note,b.uid,b.created,b.uid,b.uid,b.uid)];
   for(const mode of ['rapid','blitz'])batch.push(db.prepare("INSERT INTO swiss_ratings(uid,mode,rating,games) SELECT uid,?,"+mode+",0 FROM rating_import WHERE uid=? AND created=? AND reviewed=? AND reviewer=? AND status='approved' ON CONFLICT(uid,mode) DO UPDATE SET rating=excluded.rating WHERE swiss_ratings.games=0").bind(mode,b.uid,b.created,now,user.uid));
   const out=await db.batch(batch);return out[0].meta.changes?ok({reviewed:true}):err('Request changed, account linked, or rated games already played',409);
  }
@@ -68,4 +76,4 @@ export async function ratingApi(req,env,user,path){
  }
  return err('Not found',404);
 }
-export async function cleanRatingProof(db){await ratingTables(db);await db.prepare("UPDATE rating_import SET status='expired',proof1=NULL,proof2=NULL WHERE status='pending' AND created<?").bind(Date.now()-14*86400000).run();}
+export async function cleanRatingProof(db){await ratingTables(db);await db.prepare("UPDATE rating_import SET status='expired',proof1=NULL,proof2=NULL,email='' WHERE status='pending' AND created<?").bind(Date.now()-14*86400000).run();}
