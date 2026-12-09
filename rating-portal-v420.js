@@ -65,7 +65,7 @@ export function mountRating(auth){
  document.getElementById('ratingClaimRefresh').onclick=()=>refresh(auth.currentUser);
  import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js').then(m=>m.onAuthStateChanged(auth,refresh)).catch(e=>status.textContent=e.message);
 }
-export function mountAdminRatings(auth,allowed){
+export function mountAdminRatings(auth,allowed,analyze){
  const box=document.getElementById('ratingAdminList'),status=document.getElementById('ratingAdminStatus');if(!box)return;
  let epoch=0;
  async function refresh(){
@@ -90,6 +90,7 @@ export function mountAdminRatings(auth,allowed){
    for(const row of p.reviews){
     const card=el('article');card.append(el('h3','پشکنینی یاری '+row.game_id),el('p',row.mode+' · '+row.result),el('p','White: '+row.white_uid+' · '+row.white_rating+' → '+row.white_delta),el('p','Black: '+row.black_uid+' · '+row.black_rating+' → '+row.black_delta));
     const pre=el('pre',row.pgn||'PGN unavailable');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';card.append(pre);
+    if(analyze&&row.pgn){const out=el('p');card.append(button('Stockfish · پشکنینی جووڵەکانی براوە',async()=>{await analyze({pgn:row.pgn,white:row.white_uid,target:row.result==='1-0'?row.white_uid:row.black_uid},out)},out),out);card.append(el('small','هاوشێوەیی جووڵە لەگەڵ Stockfish بە تەنها بەڵگەی چیت نییە.'));}
     const note=el('input');note.placeholder='هۆکاری بڕیار';note.maxLength=500;card.append(note);
     for(const [decision,title] of [['approve','پەسەندکردنی گۆڕینی Elo'],['void','هەڵوەشاندنەوەی گۆڕینی Elo']])card.append(button(title,async()=>{if(!allowed())throw Error('Access denied');if(!note.value.trim())throw Error('هۆکاری بڕیار بنووسە');if(!confirm('یاری و بەڵگەکانت پشکنیوە؟ '+title))return;await requestRating(u,'/review',{game_id:row.game_id,decision,confirmed:true,note:note.value});await refresh()},status));
     box.append(card,el('hr'));
