@@ -1,4 +1,4 @@
-import {deviceStatus,toggleDevice,syncDevice,closeDevice} from './challenge-notifications-v418.js';
+import {deviceStatus,toggleDevice,syncDevice,closeDevice,registerPush,unregisterPush,dispatchPush} from './challenge-notifications-v418.js';
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getDatabase,ref,get,set,runTransaction,onValue,query,orderByKey,limitToFirst,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
@@ -37,7 +37,8 @@ function updateBadge(){
  const signature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+(user?.uid||'');
  if(dialog.open&&view==='inbox'&&signature!==inboxSignature)renderInbox();
 }
-function syncNotifications(){const u=user,e=epoch;if(!u)return;void syncDevice(u.uid,validItems(),now(),()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Challenge notifications',e));}
+let nextRegister=0;
+function syncNotifications(){const u=user,e=epoch;if(!u)return;if(deviceStatus(u.uid)==='enabled'&&Date.now()>=nextRegister){nextRegister=Date.now()+60000;void registerPush(u,false,()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Push registration',e.message));}void syncDevice(u.uid,validItems(),now(),()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Challenge notifications',e));}
 function destination(mode,room){
  return mode==='team'?'profile.html?team=1&room='+encodeURIComponent(room):mode==='champion'?'champion.html?room='+encodeURIComponent(room):'friend.html?invite='+encodeURIComponent(room);
 }
@@ -66,9 +67,9 @@ function renderInbox(){
  }
  if(!pending.length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
  const status=deviceStatus(u.uid);
- const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?'نۆتیفیکەیشنی ئەم ئامێرە چالاکە (کاتێک شابەند کراوەیە).':'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
+ const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?'ڕێگەپێدانی نۆتیفیکەیشنی ئەم ئامێرە چالاکە؛ Push پێویستی بە تۆمارکردنی سەرکەوتووی ئامێر هەیە.':'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
  body.append(note);
- if(status!=='unsupported'&&status!=='denied')body.append(btn(status==='enabled'?'🔕 ناچالاککردنی نۆتیفیکەیشن':'🔔 چالاککردنی نۆتیفیکەیشنی ئەم ئامێرە',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('سەرەتا بچۆ ژوورەوە');await toggleDevice(u.uid);if(view==='inbox'&&auth.currentUser?.uid===u.uid){renderInbox();syncNotifications();}}));
+ if(status!=='unsupported'&&status!=='denied')body.append(btn(status==='enabled'?'🔕 ناچالاککردنی نۆتیفیکەیشن':'🔔 چالاککردنی نۆتیفیکەیشنی ئەم ئامێرە',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('سەرەتا بچۆ ژوورەوە');await toggleDevice(u.uid,u,()=>auth.currentUser?.uid===u.uid);if(view==='inbox'&&auth.currentUser?.uid===u.uid){renderInbox();syncNotifications();}}));
 }
 function showInbox(){ui();activePicker++;view='inbox';renderInbox();if(!dialog.open)dialog.showModal();}
 export async function openChallenge(mode,room,options={}){
@@ -77,16 +78,16 @@ export async function openChallenge(mode,room,options={}){
  await auth.authStateReady();const u=auth.currentUser;if(!u||u.isAnonymous)throw Error('بە هەمان ئەکاونتی شابەند بچۆ ژوورەوە');if(!u.emailVerified){await u.reload();await u.getIdToken(true);if(!u.emailVerified)throw Error('ئیمەیڵەکەت پشتڕاست بکەرەوە');}
  const checkRoom=()=>{if(typeof options.getRoom!=='function')return null;const current=options.getRoom();if(!current||current.code!==room||!current.members?.includes(u.uid))throw Error('تۆ ئەندامی ئەم ژوورە نیت');if(!current.open)throw Error('ژوور پڕە یان یاری دەستی پێکردووە');return current;};
  checkRoom();
- const e=++activePicker;view='picker';document.getElementById('challengeTitle').textContent='هاوڕێکانم · '+names[mode];summary.textContent='گەڕان بەدوای هاوڕێ سەرهێڵەکان…';body.replaceChildren();if(!dialog.open)dialog.showModal();
+ const e=++activePicker;view='picker';document.getElementById('challengeTitle').textContent='هاوڕێکانم · '+names[mode];summary.textContent='گەڕان بەدوای هاوڕێکان…';body.replaceChildren();if(!dialog.open)dialog.showModal();
  try{
  const blocks=(await get(ref(db,'playerBlocks/'+u.uid))).val()||{};
  const snap=await get(query(ref(db,'publicPlayers'),orderByKey(),limitToFirst(500))),rows=[];snap.forEach(c=>{if(c.key!==u.uid&&!blocks[c.key]&&!checkRoom()?.members.includes(c.key))rows.push([c.key,c.val()?.name||'Player'])});let count=0,readErrors=0;
  for(let i=0;i<rows.length;i+=12){
- const found=await Promise.all(rows.slice(i,i+12).map(async([id,name])=>{try{const p=await get(ref(db,pair(u.uid,id)));if(p.val()?.status!=='accepted')return null;const s=await get(ref(db,'friendPresence/'+id));return online(s.val())?{id,name}:null}catch(e){readErrors++;console.warn('Friend lookup',e.code||e.message);return null}}));
+ const found=await Promise.all(rows.slice(i,i+12).map(async([id,name])=>{try{const p=await get(ref(db,pair(u.uid,id)));if(p.val()?.status!=='accepted')return null;const s=await get(ref(db,'friendPresence/'+id));return {id,name,online:online(s.val())}}catch(e){readErrors++;console.warn('Friend lookup',e.code||e.message);return null}}));
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
- for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span','🟢 '+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));}));body.append(row)}
+ for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span',(m.online?'🟢 ':'⚪ ')+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));try{const push=await dispatchPush(u,m.id);summary.textContent=push.sent?'بانگهێشت و Push نێردران ✓':'بانگهێشت نێردرا ✓ · Push: '+(push.limited?'چاوەڕوان بە':push.failed?'ناردن سەرکەوتوو نەبوو':'هیچ ئامێرێکی چالاک نییە');}catch(e){summary.textContent='بانگهێشت نێردرا ✓ · Push: '+e.message;}}));body.append(row)}
  }
- if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی سەرهێڵ لە لیستەکە نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێی سەرهێڵ'+(rows.length>=499?' · 500 ناوی یەکەم پشکنران':'')+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
+ if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی قبوڵکراو نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێ · 🟢 Online / ⚪ Offline'+(rows.length>=499?' · 500 ناوی یەکەم پشکنران':'')+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
  }catch(e){summary.textContent='هەڵە: '+e.message;}
 }
 function install(){
@@ -94,7 +95,7 @@ window.shabandOpenInvites=openChallenge;
 ui();onValue(ref(db,'.info/serverTimeOffset'),s=>{clockOffset=Number(s.val())||0});
 onAuthStateChanged(auth,u=>{
  const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;user=null;items=[];
- if(old?.uid&&old.uid!==u?.uid)void closeDevice(old.uid).catch(console.warn);
+ if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush().catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
  activePicker++;
  if(dialog.open&&view==='picker')dialog.close();
  if(!u||u.isAnonymous||!u.emailVerified){updateBadge();if(openOnLoad){openOnLoad=false;showInbox();}return;}
