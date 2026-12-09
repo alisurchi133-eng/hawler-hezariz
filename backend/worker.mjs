@@ -4,7 +4,8 @@ import {initialMatch,matchAccess} from "./match-access.mjs";
 import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
 import {teamApi,advanceTeamScheduled} from "./team-battle.mjs";
 import {pushApi,cleanPush} from "./push.mjs";
-const VERSION="3.11.0";
+import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
+const VERSION="3.12.0";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
 function decodeJSON(v){return JSON.parse(new TextDecoder().decode(decode64(v)))}
@@ -33,7 +34,7 @@ if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="ano
 return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===env.PAYMENT_ADMIN_UID,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
 }
 export default {
-async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB)]));},
+async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB),cleanRatingProof(env.DB)]));},
 async fetch(request,env){
 const url=new URL(request.url),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data,null,2),{status,headers});
@@ -44,6 +45,12 @@ const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
 const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
 return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+}
+if(url.pathname.startsWith("/api/rating/")){
+ let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+ if(!user.verified)return json({error:"Verified account required"},403);
+ const result=await ratingApi(request,env,user,url.pathname.slice("/api/rating".length));
+ return json(result.body,result.status);
 }
 if(url.pathname.startsWith("/api/push/")){
  const path=url.pathname.slice("/api/push".length);
