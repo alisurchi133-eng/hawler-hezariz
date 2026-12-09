@@ -133,26 +133,33 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
     await request('Alice', multi + '/approve', { uid });
   }
   await closeLobby(second.code);
-  const round1 = await request('Alice', multi);
-  const round1Game = '/games/' + round1.assignment.id;
-  const match1 = await request('Alice', round1Game);
+  // The lowest actual rating now receives the bye, rather than a fixed UID.
+  const entrants = ['Alice','Bob','Carol'];
+  const round1Views = await Promise.all(entrants.map(uid => request(uid, multi)));
+  const firstBye = entrants[round1Views.findIndex(v => v.assignment?.bye === true)];
+  assert.equal(firstBye, white, 'lowest seeded rating receives the first bye');
+  assert.equal(round1Views.filter(v => v.assignment?.bye).length, 1);
+  const firstPlayer = entrants[round1Views.findIndex(v => v.assignment?.id)];
+  assert.ok(firstPlayer);
+  const round1Game = '/games/' + round1Views.find(v => v.assignment?.id).assignment.id;
+  const match1 = await request(firstPlayer, round1Game);
   await request(match1.white.uid, round1Game + '/draw', {});
   assert.equal((await request(match1.black.uid, round1Game + '/draw', {})).result, '1/2-1/2');
   const rest = await request('Alice', multi);
   assert.equal(rest.phase, 'rest');
   assert.ok(rest.readyAt > rest.serverNow);
-  assert.equal((await request('Carol', multi)).assignment.bye, true);
+  assert.equal((await request(firstBye, multi)).assignment.bye, true);
   await DB.prepare('UPDATE swiss_events SET due_at = 0 WHERE code = ?').bind(second.code).run();
   await tick();
-  const round2 = await request('Carol', multi);
+  const round2 = await request(firstBye, multi);
   assert.equal(round2.round, 2);
   assert.ok(round2.assignment.id);
-  const match2 = await request('Carol', '/games/' + round2.assignment.id);
+  const match2 = await request(firstBye, '/games/' + round2.assignment.id);
   await DB.prepare(
     "UPDATE swiss_games SET deadline = 0, data = json_set(data, '$.turn_started_at', 0) WHERE id = ?",
   ).bind(match2.id).run();
   await tick();
-  const timeout = await request('Carol', '/games/' + match2.id);
+  const timeout = await request(firstBye, '/games/' + match2.id);
   assert.equal(timeout.result, '0-1');
   assert.equal(timeout.reason, 'timeout');
   assert.equal(timeout.whiteTimeMs, 0);
