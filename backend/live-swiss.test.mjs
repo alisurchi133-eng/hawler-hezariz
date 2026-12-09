@@ -60,6 +60,14 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
     await Promise.all([tick(), tick()]);
   }
 
+  // Owner authorization must not be reassigned via an environment variable.
+  const owner='kHg2ypHrxcc83bXX0awPMy8b10J3';
+  for(const [uid,verified,expected] of [[owner,true,200],[owner,false,403],['Alice',true,403],['Bob',true,403]]){
+    const response=await worker.fetch(new Request('https://shaband.test/api/admin/access',{headers:{Authorization:'Bearer '+await token(uid,verified)}}),{...env,PAYMENT_ADMIN_UID:'Alice'});
+    assert.equal(response.status,expected);
+  }
+  assert.equal((await worker.fetch(new Request('https://shaband.test/api/admin/access'),env)).status,401);
+
   const config = { kind: 'free', name: 'Swiss test', capacity: 2, wait: 3, time: '3+2', rounds: 1, rest: 0 };
   await request(null, '/events', config, 401);
   await request('Unverified', '/events', config, 403);
