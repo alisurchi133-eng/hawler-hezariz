@@ -44,7 +44,7 @@ async function create(db, user, input, now) {
   }
   const data = {
     name: name.trim(), host: user.uid, organizerEmail:user.email||null, capacity, time, rounds, rest, kind, payment,
-    members: [await player(db, user)], pending: [], removed: [], winner: null, ledger: [],
+    members: [await player(db, user, time)], pending: [], removed: [], winner: null, ledger: [],
   };
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = 'SH' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
@@ -56,9 +56,12 @@ async function create(db, user, input, now) {
   return error('Could not allocate a tournament code', 503);
 }
 
-async function player(db, user) {
-  const saved = await db.prepare('SELECT display_name, rating FROM players WHERE uid = ?').bind(user.uid).first();
-  return { uid: user.uid, name: saved?.display_name || user.name, rating: saved?.rating ?? 1200 };
+async function player(db, user, time) {
+  await ratingTables(db);
+  const [minutes,inc]=time.split('+').map(Number),mode=minutes*60+40*inc>=600?'rapid':minutes*60+40*inc<180?'bullet':'blitz';
+  const saved=await db.prepare('SELECT display_name FROM players WHERE uid=?').bind(user.uid).first();
+  const rated=await db.prepare('SELECT rating FROM swiss_ratings WHERE uid=? AND mode=?').bind(user.uid,mode).first();
+  return { uid:user.uid,name:saved?.display_name||user.name,rating:rated?.rating??1200 };
 }
 
 function eventData(event) {
@@ -76,7 +79,7 @@ async function lobbyAction(db, event, user, action, input, now) {
     if (data.removed.includes(uid)) return error('Entry was declined', 403);
     if (data.pending.some(p => p.uid === uid)) return ok({ code: event.code });
     if (data.members.length >= data.capacity || data.pending.length >= 44) return error('Lobby is full', 409);
-    const candidate = await player(db, user);
+    const candidate = await player(db, user, data.time);
     if (data.kind === 'paid') {
       if (input.accepted !== true || !['qi','fib'].includes(input.method) || typeof input.reference !== 'string' || !/^[a-zA-Z0-9 -]{4,80}$/.test(input.reference)) return error('Payment reference and accepted terms required');
       if (data.ledger.some(p => p.reference === input.reference.trim().toUpperCase()) || data.pending.some(p => p.paymentReference === input.reference) || data.members.some(p => p.paymentReference === input.reference)) return error('Duplicate payment reference', 409);
