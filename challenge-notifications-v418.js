@@ -1,3 +1,36 @@
+import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+const API='https://shaband-api.alisurchi133.workers.dev/api/push';
+const VAPID='BDspEcpz-oQbeshn-E0TmV5UQdHQrnt8Q1zIK7tY1gddDJ_HQsxhSuV2_cMs4leMRTJekBqBv_RGUxPzLNlLcHw';
+let sdk,messaging,registeredUid,refreshAt=0,flight;
+const deviceKey='shaband-push-device-v419';
+function device(){let d=get(deviceKey);if(!/^[a-f0-9]{64}$/.test(d||'')){d=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');put(deviceKey,d);}return d;}
+async function api(path,user,body){
+ const headers={};if(user)headers.Authorization='Bearer '+await user.getIdToken();if(body)headers['Content-Type']='application/json';
+ const response=await fetch(API+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});const value=await response.json();if(!response.ok)throw Error(value.error||'Push connection failed');return value;
+}
+export async function registerPush(user,force=false,isCurrent=()=>true){
+ if(!user?.uid||deviceStatus(user.uid)!=='enabled')return false;
+ if(!force&&registeredUid===user.uid&&Date.now()-refreshAt<3600000)return true;
+ if(flight){await flight.catch(()=>{});if(!isCurrent())return false;if(!force&&registeredUid===user.uid&&Date.now()-refreshAt<3600000)return true;}
+ const task=(async()=>{
+  const conf=await api('/config',user);
+  sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js');
+  if(!await sdk.isSupported())throw Error('Web Push unsupported on this device');
+  const name='shaband-push';const app=getApps().some(a=>a.name===name)?getApp(name):initializeApp({apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',projectId:'hawler-hezariz-ea338',...conf},name);
+  messaging=sdk.getMessaging(app);
+  const reg=await worker();const token=await sdk.getToken(messaging,{vapidKey:VAPID,serviceWorkerRegistration:reg});
+  if(!token||!isCurrent()||deviceStatus(user.uid)!=='enabled')return false;
+  await api('/register',user,{device:device(),token});
+  if(!isCurrent()||deviceStatus(user.uid)!=='enabled'){await unregisterPush();return false;}
+  registeredUid=user.uid;refreshAt=Date.now();return true;
+ })();flight=task;
+ try{return await task}finally{if(flight===task)flight=null}
+}
+export async function unregisterPush(){
+ registeredUid=null;refreshAt=0;
+ const d=get(deviceKey);if(d)await api('/unregister',null,{device:d});
+}
+export async function dispatchPush(user,recipient){return api('/invite',user,{recipient});}
 // Device-local notification preferences. Invitations remain in authenticated Firebase.
 const prefix='shaband-invite:';
 const ttl=300000;
@@ -22,15 +55,15 @@ export function deviceStatus(uid){
  if(Notification.permission==='denied')return 'denied';
  return uid&&get(pref(uid))==='1'&&Notification.permission==='granted'?'enabled':'off';
 }
-export async function toggleDevice(uid){
+export async function toggleDevice(uid,user,isCurrent=()=>true){
  if(!uid)throw Error('سەرەتا بچۆ ژوورەوە');
  if(!supported())throw Error('لە iPhone شابەند بە Add to Home Screen زیاد بکە؛ براوسەرەکە دەبێت پشتگیری نۆتیفیکەیشن بکات.');
- if(deviceStatus(uid)==='enabled'){put(pref(uid),'0');await closeDevice(uid);return 'off';}
+ if(deviceStatus(uid)==='enabled'){put(pref(uid),'0');await closeDevice(uid);await unregisterPush();return 'off';}
  // Permission prompt is invoked directly by a user clicking the button.
  let permission=Notification.permission;
  if(permission==='default')permission=await Notification.requestPermission();
  if(permission!=='granted')throw Error('ڕێگەپێدانی نۆتیفیکەیشن لە Settings ـی براوسەر چالاک بکە.');
- await worker();put(pref(uid),'1');return 'enabled';
+ await worker();put(pref(uid),'1');try{await registerPush(user,true,isCurrent);}catch(e){throw Error('نۆتیفیکەیشنی ناو ئەپ چالاکە؛ Push: '+e.message);}return 'enabled';
 }
 function readSeen(uid,now){try{const list=JSON.parse(get(seenKey(uid))||'[]');return Array.isArray(list)?list.filter(v=>typeof v==='string'&&now-Number(v.split(':').at(-1))<ttl&&Number(v.split(':').at(-1))<=now+10000).slice(-100):[]}catch{return []}}
 async function exclusive(uid,fn){if(navigator.locks?.request)return navigator.locks.request('shaband-notifications:'+uid,fn);return fn()}
@@ -45,7 +78,7 @@ export async function syncDevice(uid,items,now,isCurrent=()=>true){
   const enabled=deviceStatus(uid)==='enabled';
   for(const n of await reg.getNotifications())if(n.tag.startsWith(prefix+uid+':')&&(!tags.has(n.tag)||!enabled))n.close();
   if(!enabled||!isCurrent())return;
-  const seen=new Set(readSeen(uid,now));
+  const seen=new Set(readSeen(uid,now));for(const n of await reg.getNotifications())if(tags.has(n.tag))seen.add(n.tag);
   for(const item of valid){
    if(!isCurrent()||deviceStatus(uid)!=='enabled')break;
    const id=tag(uid,item);
