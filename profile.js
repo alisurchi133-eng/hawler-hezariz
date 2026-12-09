@@ -10,7 +10,7 @@ if(teamMode){
  async email(email,password){await setPersistence(auth,browserLocalPersistence);return signInWithEmailAndPassword(auth,email,password)},
  async google(){await setPersistence(auth,browserLocalPersistence);return signInWithPopup(auth,new GoogleAuthProvider())}};
  window.__shabandAuthReady=Promise.resolve({session});
- window.shabandOpenInvites=async(mode,room)=>{const m=await import('./challenge-session-v412.js');await m.startChallenges(auth,db);return m.openChallenge(mode,room);};
+ window.shabandOpenInvites=async(mode,room,options)=>{const m=await import('./challenge-session-v412.js');await m.startChallenges(auth,db);return m.openChallenge(mode,room,options);};
  window.__shabandPersistentShell=true;
 }
 import('./challenge-session-v412.js').then(m=>m.startChallenges(auth,db)).catch(console.warn);
