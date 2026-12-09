@@ -2,7 +2,9 @@ import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/1
 const API='https://shaband-api.alisurchi133.workers.dev/api/push';
 const VAPID='BDspEcpz-oQbeshn-E0TmV5UQdHQrnt8Q1zIK7tY1gddDJ_HQsxhSuV2_cMs4leMRTJekBqBv_RGUxPzLNlLcHw';
 let sdk,messaging,registeredUid,refreshAt=0,flight;
-const deviceKey='shaband-push-device-v419';
+const deviceKey='shaband-push-device-v419',ownerKey='shaband-push-owner-v419';
+let deviceWork=Promise.resolve();
+function withDevice(fn){if(navigator.locks?.request)return navigator.locks.request('shaband-push-binding-v419',fn);const task=deviceWork.catch(()=>{}).then(fn);deviceWork=task;return task;}
 function device(){let d=get(deviceKey);if(!/^[a-f0-9]{64}$/.test(d||'')){d=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');put(deviceKey,d);}return d;}
 async function api(path,user,body){
  const headers={};if(user)headers.Authorization='Bearer '+await user.getIdToken();if(body)headers['Content-Type']='application/json';
@@ -10,9 +12,10 @@ async function api(path,user,body){
 }
 export async function registerPush(user,force=false,isCurrent=()=>true){
  if(!user?.uid||deviceStatus(user.uid)!=='enabled')return false;
- if(!force&&registeredUid===user.uid&&Date.now()-refreshAt<3600000)return true;
- if(flight){await flight.catch(()=>{});if(!isCurrent())return false;if(!force&&registeredUid===user.uid&&Date.now()-refreshAt<3600000)return true;}
- const task=(async()=>{
+ if(!force&&registeredUid===user.uid&&get(ownerKey)===user.uid&&Date.now()-refreshAt<3600000)return true;
+ if(flight){await flight.catch(()=>{});if(!isCurrent())return false;if(!force&&registeredUid===user.uid&&get(ownerKey)===user.uid&&Date.now()-refreshAt<3600000)return true;}
+ const task=withDevice(async()=>{
+  if(!isCurrent()||deviceStatus(user.uid)!=='enabled')return false;
   const conf=await api('/config',user);
   sdk=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js');
   if(!await sdk.isSupported())throw Error('Web Push unsupported on this device');
@@ -20,16 +23,17 @@ export async function registerPush(user,force=false,isCurrent=()=>true){
   messaging=sdk.getMessaging(app);
   const reg=await worker();const token=await sdk.getToken(messaging,{vapidKey:VAPID,serviceWorkerRegistration:reg});
   if(!token||!isCurrent()||deviceStatus(user.uid)!=='enabled')return false;
-  await api('/register',user,{device:device(),token});
-  if(!isCurrent()||deviceStatus(user.uid)!=='enabled'){await unregisterPush();return false;}
+  const d=device();await api('/register',user,{device:d,token});put(ownerKey,user.uid);
+  if(!isCurrent()||deviceStatus(user.uid)!=='enabled'){await api('/unregister',null,{device:d});put(ownerKey,'');return false;}
   registeredUid=user.uid;refreshAt=Date.now();return true;
- })();flight=task;
+ });flight=task;
  try{return await task}finally{if(flight===task)flight=null}
 }
-export async function unregisterPush(){
- registeredUid=null;refreshAt=0;
- const d=get(deviceKey);if(d)await api('/unregister',null,{device:d});
+export async function unregisterPush(expectedUid=null){
+ if(!expectedUid||registeredUid===expectedUid){registeredUid=null;refreshAt=0;}
+ return withDevice(async()=>{const d=get(deviceKey),owner=get(ownerKey);if(d&&(!expectedUid||owner===expectedUid)){await api('/unregister',null,{device:d});put(ownerKey,'');}});
 }
+export function pushReady(uid){return registeredUid===uid&&get(ownerKey)===uid;}
 export async function dispatchPush(user,recipient){return api('/invite',user,{recipient});}
 // Device-local notification preferences. Invitations remain in authenticated Firebase.
 const prefix='shaband-invite:';
@@ -58,7 +62,7 @@ export function deviceStatus(uid){
 export async function toggleDevice(uid,user,isCurrent=()=>true){
  if(!uid)throw Error('سەرەتا بچۆ ژوورەوە');
  if(!supported())throw Error('لە iPhone شابەند بە Add to Home Screen زیاد بکە؛ براوسەرەکە دەبێت پشتگیری نۆتیفیکەیشن بکات.');
- if(deviceStatus(uid)==='enabled'){put(pref(uid),'0');await closeDevice(uid);await unregisterPush();return 'off';}
+ if(deviceStatus(uid)==='enabled'){put(pref(uid),'0');await closeDevice(uid);await unregisterPush(uid);return 'off';}
  // Permission prompt is invoked directly by a user clicking the button.
  let permission=Notification.permission;
  if(permission==='default')permission=await Notification.requestPermission();
