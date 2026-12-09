@@ -1,4 +1,4 @@
-import {deviceStatus,toggleDevice,syncDevice,closeDevice,registerPush,unregisterPush,dispatchPush} from './challenge-notifications-v418.js';
+import {deviceStatus,toggleDevice,syncDevice,closeDevice,registerPush,unregisterPush,dispatchPush,pushReady} from './challenge-notifications-v418.js';
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {getDatabase,ref,get,set,runTransaction,onValue,query,orderByKey,limitToFirst,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
@@ -38,7 +38,7 @@ function updateBadge(){
  if(dialog.open&&view==='inbox'&&signature!==inboxSignature)renderInbox();
 }
 let nextRegister=0;
-function syncNotifications(){const u=user,e=epoch;if(!u)return;if(deviceStatus(u.uid)==='enabled'&&Date.now()>=nextRegister){nextRegister=Date.now()+60000;void registerPush(u,false,()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Push registration',e.message));}void syncDevice(u.uid,validItems(),now(),()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Challenge notifications',e));}
+function syncNotifications(){const u=user,e=epoch;if(!u)return;if(deviceStatus(u.uid)==='enabled'&&Date.now()>=nextRegister){nextRegister=Date.now()+60000;void registerPush(u,false,()=>epoch===e&&auth.currentUser?.uid===u.uid).then(ok=>{if(ok&&epoch===e&&dialog.open&&view==='inbox')renderInbox();}).catch(e=>{console.warn('Push registration',e.message);if(epoch===e&&dialog.open&&view==='inbox')summary.textContent='Push: '+e.message;});}void syncDevice(u.uid,validItems(),now(),()=>epoch===e&&auth.currentUser?.uid===u.uid).catch(e=>console.warn('Challenge notifications',e));}
 function destination(mode,room){
  return mode==='team'?'profile.html?team=1&room='+encodeURIComponent(room):mode==='champion'?'champion.html?room='+encodeURIComponent(room):'friend.html?invite='+encodeURIComponent(room);
 }
@@ -67,7 +67,7 @@ function renderInbox(){
  }
  if(!pending.length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
  const status=deviceStatus(u.uid);
- const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?'ڕێگەپێدانی نۆتیفیکەیشنی ئەم ئامێرە چالاکە؛ Push پێویستی بە تۆمارکردنی سەرکەوتووی ئامێر هەیە.':'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
+ const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?(pushReady(u.uid)?'Push چالاکە ✓ — تەنانەت کاتێک شابەند داخراوە.':'ڕێگەپێدان چالاکە؛ تۆمارکردنی Push هێشتا پشتڕاست نەکراوەتەوە.'):'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
  body.append(note);
  if(status!=='unsupported'&&status!=='denied')body.append(btn(status==='enabled'?'🔕 ناچالاککردنی نۆتیفیکەیشن':'🔔 چالاککردنی نۆتیفیکەیشنی ئەم ئامێرە',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('سەرەتا بچۆ ژوورەوە');await toggleDevice(u.uid,u,()=>auth.currentUser?.uid===u.uid);if(view==='inbox'&&auth.currentUser?.uid===u.uid){renderInbox();syncNotifications();}}));
 }
@@ -95,7 +95,7 @@ window.shabandOpenInvites=openChallenge;
 ui();onValue(ref(db,'.info/serverTimeOffset'),s=>{clockOffset=Number(s.val())||0});
 onAuthStateChanged(auth,u=>{
  const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;user=null;items=[];
- if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush().catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
+ if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush(old.uid).catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
  activePicker++;
  if(dialog.open&&view==='picker')dialog.close();
  if(!u||u.isAnonymous||!u.emailVerified){updateBadge();if(openOnLoad){openOnLoad=false;showInbox();}return;}
