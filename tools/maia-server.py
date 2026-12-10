@@ -5,9 +5,11 @@ Model weights are obtained by the official Maia2 package. Not deployed by this f
 import threading
 import chess
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from maia2 import model, inference
 app=FastAPI()
+app.add_middleware(CORSMiddleware,allow_origins=["https://alisurchi133-eng.github.io"],allow_methods=["GET","POST"],allow_headers=["Content-Type"])
 lock=threading.Lock()
 models={}
 class Position(BaseModel):
