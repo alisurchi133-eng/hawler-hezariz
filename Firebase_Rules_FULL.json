@@ -271,6 +271,20 @@
           ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 10000 && (!data.exists() || newData.val() >= data.val())"
         }
       }
+    },
+    "usernames": {
+      "$name": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && !data.exists() && newData.val() === auth.uid && root.child('publicPlayers').child(auth.uid).exists() && !root.child('playerUsernames').child(auth.uid).exists()",
+        ".validate": "$name.matches(/^[a-z0-9_]{3,24}$/) && newData.isString() && newData.val() === auth.uid"
+      }
+    },
+    "playerUsernames": {
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && auth.uid === $uid && !data.exists() && newData.isString() && root.child('usernames').child(newData.val()).val() === auth.uid",
+        ".validate": "newData.val().matches(/^[a-z0-9_]{3,24}$/)"
+      }
     }
   }
 }
