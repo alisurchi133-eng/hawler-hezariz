@@ -125,6 +125,7 @@ const results = { '1-0': 'سپی براوەیە', '0-1': 'ڕەش براوەیە'
 const reasons = { disconnect: 'مۆڵەتی گەڕانەوە تەواو بوو', timeout: 'کات تەواو بوو', checkmate: 'شابەند', resign: 'وازهێنان', draw: 'یەکسانی' };
 function renderStatus() {
   const finished = state.status === 'finished';
+  document.body.classList.toggle('tournament-finished',finished);
   $('draw').hidden = $('resign').hidden = finished;
   $('resign').disabled = busy;
   $('draw').disabled = busy || state.drawOffer === state.color;
