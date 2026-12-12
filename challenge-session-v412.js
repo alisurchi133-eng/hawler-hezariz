@@ -106,7 +106,7 @@ export async function openChallenge(mode,room,options={}){
   try{const p=await get(ref(db,pair(u.uid,id))),v=p.val();if(v?.status!=='accepted')return null;
   const [profile,presence]=await Promise.allSettled([get(ref(db,'publicPlayers/'+id)),get(ref(db,'friendPresence/'+id))]);
   const name=profile.status==='fulfilled'?profile.value.val()?.name:null;
-  if(!links[id]&&name)try{await update(ref(db),{['friendLinks/'+u.uid+'/'+id]:v,['friendLinks/'+id+'/'+u.uid]:v});}catch(err){console.warn('Legacy friend index',err.code);}
+  if(auth.currentUser?.uid===u.uid)try{await update(ref(db),{['friendLinks/'+u.uid+'/'+id]:v,['friendLinks/'+id+'/'+u.uid]:v});}catch(err){console.warn('Legacy friend index',err.code);}
   return {id,name:name||oldName||'هاوڕێ',online:presence.status==='fulfilled'&&online(presence.value.val())};
   }catch(err){readErrors++;console.warn('Friend lookup',err.code||err.message);return null}
  }));
