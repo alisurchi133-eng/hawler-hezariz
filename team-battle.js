@@ -55,6 +55,7 @@ async function api(path='',body){
 }
 const path=(action='')=>'/'+state.code+(action?'/'+action:'');
 function showSetup(){document.body.classList.remove('playing');clearPM();movePending=null;promotions=[];renderPromotion();state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
+function drawDecision(incoming,send){let p=document.getElementById('shDrawDecision');if(!p){p=document.createElement('section');p.id='shDrawDecision';p.style.cssText='position:fixed;z-index:1900;bottom:calc(var(--bar-bottom,20px) + var(--bar-height,60px) + 12px);left:50%;transform:translateX(-50%);width:min(340px,92vw);padding:12px;background:#153126;border:1px solid #b39552;border-radius:15px;color:white;text-align:center';const label=document.createElement('p');label.textContent='داوای یەکسانی';p.append(label);for(const [a,t] of [['acceptDraw','قبوڵکردن'],['rejectDraw','ڕەتکردنەوە']]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>send(a);p.append(b)}document.body.append(p)}p.hidden=!incoming;}
 function render(next){
  const old=state;state=next;
  if(gameKey(old)!==gameKey(next)||!gameKey(next)){clearPM();movePending=null;}
@@ -88,7 +89,7 @@ function render(next){
  $('phaseText').textContent=state.phase==='lobby'?'چاوەڕوانی پڕبوونی تیمەکان':state.phase==='rest'?'پشوو بۆ خولی دواتر — '+Math.max(0,Math.ceil((state.nextAt-state.serverNow)/1000))+'s':state.phase==='finished'?(state.winner==='draw'?'🏆 یەکسانی':'🏆 Team '+state.winner+' براوەیە'):'خول '+state.round+' بەردەوامە';
  $('resultPanel').hidden=state.phase==='lobby';$('roundResults').replaceChildren();for(const r of state.results){const el=document.createElement('span');el.textContent='R'+r.round+' · A '+r.A+' : '+r.B+' B';$('roundResults').append(el)}
  $('boardResults').replaceChildren();for(const g of state.boards){const el=document.createElement('div');const w=state.members.find(p=>p.uid===g.white)?.name||'Player',b=state.members.find(p=>p.uid===g.black)?.name||'Player';el.textContent='Board '+g.board+' · '+w+' / '+b+' · '+(g.status==='finished'?resultName(g.result):'بەردەوامە');$('boardResults').append(el)}
- const g=state.game;$('match').hidden=!g||state.phase!=='playing'||g.status==='finished';
+ const g=state.game;drawDecision(!!(g?.status==='active'&&g.drawOffer&&g.drawOffer!==g.color),a=>act(a,{round:state.round}));$('match').hidden=!g||state.phase!=='playing'||g.status==='finished';
  if(g&&state.phase==='playing'){
   const changed=!old||old.round!==state.round||!old.game||old.game.color!==g.color;
   if(changed||old?.code!==state.code)flipped=g.color==='b';
