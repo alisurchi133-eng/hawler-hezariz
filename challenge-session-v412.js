@@ -1,7 +1,7 @@
 import {deviceStatus,toggleDevice,syncDevice,closeDevice,registerPush,unregisterPush,dispatchPush,pushReady} from './challenge-notifications-v418.js';
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getDatabase,ref,get,set,runTransaction,onValue,query,orderByKey,limitToFirst,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+import {getDatabase,ref,get,set,update,runTransaction,onValue,query,orderByKey,limitToFirst,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 const config={apiKey:'AIzaSyCdj2s2WbMqxE9ncWm3iO3irFrErLiiG7Y',authDomain:'hawler-hezariz-ea338.firebaseapp.com',projectId:'hawler-hezariz-ea338',databaseURL:'https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app'};
 let auth,db,boot;
 export function startChallenges(existingAuth,existingDb){
@@ -17,6 +17,7 @@ export async function startStandalone(){
  return startChallenges(getAuth(app),getDatabase(app));
 }
 const names={friend:'یاری لەگەڵ هاوڕێ',champion:'فایزانی',team:'یاریی تیمی'};
+let friendItems=[],stopFriends=null;
 let user=null,epoch=0,stop=null,beatTimer=null,clockOffset=0,items=[],dialog,body,summary,activePicker=0,view='',inboxSignature='',openOnLoad=new URLSearchParams(location.search).get('inbox')==='1';
 const el=(tag,txt)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;return x};
 const btn=(txt,fn)=>{const b=el('button',txt);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){summary.textContent=e.message||String(e)}finally{if(b.isConnected)b.disabled=false}};return b};
@@ -31,10 +32,10 @@ function ui(){
 }
 const validItems=()=>items.filter(v=>Number.isFinite(v.at)&&now()-v.at<300000&&v.at<=now()+10000).sort((a,b)=>b.at-a.at);
 function updateBadge(){
- ui();const pending=validItems(),count=pending.length,b=document.getElementById('challengeInboxButton'),bell=document.getElementById('homeChallengeBell'),badge=document.getElementById('homeChallengeCount');
- b.hidden=!!bell||!count;b.textContent='🔔 چالێنج ('+count+')';
+ ui();const pending=validItems(),count=pending.length+friendItems.length,b=document.getElementById('challengeInboxButton'),bell=document.getElementById('homeChallengeBell'),badge=document.getElementById('homeChallengeCount');
+ b.hidden=!!bell||!count;b.textContent='🔔 ئاگاداری ('+count+')';
  if(bell){bell.classList.toggle('has-invites',!!count);bell.setAttribute('aria-label','بانگهێشتەکان ('+count+')');if(badge){badge.hidden=!count;badge.textContent=count>99?'99+':String(count)}}
- const signature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+(user?.uid||'');
+ const signature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+(user?.uid||'');
  if(dialog.open&&view==='inbox'&&signature!==inboxSignature)renderInbox();
 }
 let nextRegister=0;
@@ -55,17 +56,23 @@ async function resolveInvite(item,u,accept){
  if(accept&&auth.currentUser?.uid===u.uid)location.href=destination(item.mode,item.room);
 }
 function renderInbox(){
- const pending=validItems(),u=user;inboxSignature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+(u?.uid||'');
- document.getElementById('challengeTitle').textContent='🔔 بانگهێشتەکان';
- summary.textContent=u?pending.length+' بانگهێشتی چاوەڕوان':'بە ئەکاونتی شابەند بچۆ ژوورەوە';
+ const pending=validItems(),u=user;inboxSignature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+(u?.uid||'');
+ document.getElementById('challengeTitle').textContent='🔔 ئاگاداری و داواکارییەکان';
+ summary.textContent=u?(pending.length+' بانگهێشتی یاری · '+friendItems.length+' داواکاری هاوڕێیەتی'):'بە ئەکاونتی شابەند بچۆ ژوورەوە';
  body.replaceChildren();
  if(!u){const link=el('a','چوونەژوورەوە / پرۆفایل');link.href='profile.html';body.append(link);return;}
+ for(const request of friendItems){
+  const row=el('article'),label=el('span','داواکاری هاوڕێیەتی');row.append(label);
+  get(ref(db,'publicPlayers/'+request.id)).then(s=>{if(label.isConnected&&auth.currentUser?.uid===u.uid)label.textContent=(s.val()?.name||'Player')+' · داواکاری هاوڕێیەتی'}).catch(()=>{});
+  const resolve=async accept=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const key=pair(u.uid,request.id),v=(await get(ref(db,key))).val();if(v?.status!=='pending'||v.sender!==request.id)throw Error('داواکاری گۆڕاوە');const next=accept?{sender:request.id,status:'accepted'}:null;await update(ref(db),{[key]:next,['friendLinks/'+u.uid+'/'+request.id]:next,['friendLinks/'+request.id+'/'+u.uid]:next});};
+  row.append(btn('✓ قبوڵکردن',()=>resolve(true)),btn('× ڕەتکردنەوە',()=>resolve(false)));body.append(row);
+ }
  for(const item of pending){
   const row=el('article'),label=el('span',names[item.mode]||names.friend);row.append(label);
   get(ref(db,'publicPlayers/'+item.sender)).then(s=>{if(label.isConnected&&auth.currentUser?.uid===u.uid)label.textContent=(s.val()?.name||'هاوڕێ')+' · '+(names[item.mode]||names.friend)}).catch(()=>{});
   const accept=btn('✓ قبوڵکردن · Accept',()=>resolveInvite(item,u,true)),reject=btn('× ڕەتکردنەوە · Reject',()=>resolveInvite(item,u,false));reject.style.background='#543029';row.append(accept,reject);body.append(row);
  }
- if(!pending.length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
+ if(!pending.length&&!friendItems.length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
  const status=deviceStatus(u.uid);
  const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?(pushReady(u.uid)?'Push چالاکە ✓ — تەنانەت کاتێک شابەند داخراوە.':'ڕێگەپێدان چالاکە؛ تۆمارکردنی Push هێشتا پشتڕاست نەکراوەتەوە.'):'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
  body.append(note);
@@ -94,12 +101,13 @@ function install(){
 window.shabandOpenInvites=openChallenge;
 ui();onValue(ref(db,'.info/serverTimeOffset'),s=>{clockOffset=Number(s.val())||0});
 onAuthStateChanged(auth,u=>{
- const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;user=null;items=[];
+ const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;stopFriends?.();stopFriends=null;user=null;items=[];friendItems=[];
  if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush(old.uid).catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
  activePicker++;
  if(dialog.open&&view==='picker')dialog.close();
  if(!u||u.isAnonymous||!u.emailVerified){updateBadge();if(openOnLoad){openOnLoad=false;showInbox();}return;}
  user=u;updateBadge();
+ stopFriends=onValue(ref(db,'friendLinks/'+u.uid),snap=>{if(e!==epoch)return;friendItems=[];snap.forEach(c=>{const v=c.val();if(v?.status==='pending'&&v.sender===c.key)friendItems.push({id:c.key,status:v.status});});updateBadge();},err=>{console.warn('Friend requests',err.code);});
  const beat=()=>{if(e===epoch)set(ref(db,'friendPresence/'+u.uid),serverTimestamp()).catch(()=>{});};
  beat();beatTimer=setInterval(()=>{beat();updateBadge();syncNotifications();},25000);
  stop=onValue(ref(db,'friendInvites/'+u.uid),s=>{
