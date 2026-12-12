@@ -16,6 +16,34 @@ export async function ratingApi(req,env,user,path){
    const pending=(await db.prepare("SELECT game_id,mode,white_uid,black_uid,white_delta,black_delta FROM rating_review WHERE status='pending' AND (white_uid=? OR black_uid=?) ORDER BY created DESC LIMIT 30").bind(user.uid,user.uid).all()).results;
    return ok({claim,ratings,pending:pending.map(r=>({game_id:r.game_id,mode:r.mode,delta:r.white_uid===user.uid?r.white_delta:r.black_delta}))});
   }
+  if(path==='/player'){
+   const uid=new URL(req.url).searchParams.get('uid')||'';
+   if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid))return err('Invalid player',400);
+   // Only expose searchable profiles, respect blocks and separate consent for history.
+   // Use the requesting Firebase ID token so the same database security rules apply.
+   const token=req.headers.get('Authorization')?.slice(7);
+   if(!token)return err('Authentication required',401);
+   async function readPublic(path){
+    const url=new URL('https://hawler-hezariz-ea338-default-rtdb.europe-west1.firebasedatabase.app/'+path+'.json');
+    url.searchParams.set('auth',token);
+    const res=await fetch(url,{cache:'no-store',redirect:'error'});
+    if(res.status===401||res.status===403)return {denied:true};
+    if(!res.ok)throw Error('Profile directory unavailable');
+    return {value:await res.json()};
+   }
+   const [player,sharing]=await Promise.all([readPublic('publicPlayers/'+uid),readPublic('profileSharing/'+uid)]);
+   if(player.denied||sharing.denied||!player.value||typeof player.value.name!=='string')return err('Player profile unavailable',404);
+   const ratings=(await db.prepare("SELECT mode,rating,games FROM swiss_ratings WHERE uid=? ORDER BY mode").bind(uid).all()).results;
+   const out={name:player.value.name,ratings,historyShared:sharing.value===true,games:[],totals:null};
+   if(out.historyShared){
+    const condition="g.status='finished' AND json_extract(g.data,'$.black_uid') IS NOT NULL AND json_extract(g.data,'$.result') IN ('1-0','0-1','1/2-1/2') AND (json_extract(g.data,'$.white_uid')=? OR json_extract(g.data,'$.black_uid')=?)";
+    const side="CASE WHEN json_extract(g.data,'$.white_uid')=? THEN 'white' ELSE 'black' END";
+    const rows=(await db.prepare("SELECT g.round, "+side+" AS side, json_extract(g.data,'$.result') AS result, json_extract(e.data,'$.name') AS name, json_extract(e.data,'$.time') AS time FROM swiss_games g JOIN swiss_events e ON e.code=g.code WHERE "+condition+" ORDER BY g.rowid DESC LIMIT 30").bind(uid,uid,uid).all()).results;
+    const counts=await db.prepare("SELECT COUNT(*) AS games, SUM(CASE WHEN json_extract(g.data,'$.result')='1/2-1/2' THEN 1 ELSE 0 END) AS draws, SUM(CASE WHEN (json_extract(g.data,'$.white_uid')=? AND json_extract(g.data,'$.result')='1-0') OR (json_extract(g.data,'$.black_uid')=? AND json_extract(g.data,'$.result')='0-1') THEN 1 ELSE 0 END) AS wins FROM swiss_games g WHERE "+condition).bind(uid,uid,uid,uid).first();
+    out.games=rows;out.totals={games:counts.games,wins:counts.wins||0,draws:counts.draws||0,losses:counts.games-(counts.wins||0)-(counts.draws||0)};
+   }
+   return ok(out);
+  }
   if(path==='/leaderboard'){
    const mode=new URL(req.url).searchParams.get('mode');
    if(!['rapid','blitz'].includes(mode))return err('Invalid mode');
