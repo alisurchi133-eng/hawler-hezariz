@@ -123,9 +123,11 @@ function renderPromotion() {
 
 const results = { '1-0': 'سپی براوەیە', '0-1': 'ڕەش براوەیە', '1/2-1/2': 'یەکسانی' };
 const reasons = { disconnect: 'مۆڵەتی گەڕانەوە تەواو بوو', timeout: 'کات تەواو بوو', checkmate: 'شابەند', resign: 'وازهێنان', draw: 'یەکسانی' };
+function drawDecision(incoming,send){let p=document.getElementById('shDrawDecision');if(!p){p=document.createElement('section');p.id='shDrawDecision';p.style.cssText='position:fixed;z-index:1900;bottom:calc(var(--bar-bottom,20px) + var(--bar-height,60px) + 12px);left:50%;transform:translateX(-50%);width:min(340px,92vw);padding:12px;background:#153126;border:1px solid #b39552;border-radius:15px;color:white;text-align:center';const label=document.createElement('p');label.textContent='داوای یەکسانی';p.append(label);for(const [a,t] of [['acceptDraw','قبوڵکردن'],['rejectDraw','ڕەتکردنەوە']]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>send(a);p.append(b)}document.body.append(p)}p.hidden=!incoming;}
 function renderStatus() {
   const finished = state.status === 'finished';
   document.body.classList.toggle('tournament-finished',finished);
+  drawDecision(!finished&&!!state.drawOffer&&state.drawOffer!==state.color,a=>submit(a));
   $('draw').hidden = $('resign').hidden = finished;
   $('resign').disabled = busy;
   $('draw').disabled = busy || state.drawOffer === state.color;
