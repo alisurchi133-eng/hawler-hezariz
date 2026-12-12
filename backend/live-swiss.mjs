@@ -379,7 +379,7 @@ export async function liveSwiss(request, db, user, path) {
       }
       return gameView(game, user, event);
     }
-    if (request.method === 'POST' && ['move', 'resign', 'draw'].includes(action)) {
+    if (request.method === 'POST' && ['move', 'resign', 'draw','acceptDraw','rejectDraw'].includes(action)) {
       if (game.status !== 'active') return error('Match is finished', 409);
       const outcome = play(game, matchAccess(game, user.uid).color, action, input, now);
       if (outcome.error) return error(outcome.error, outcome.status);
