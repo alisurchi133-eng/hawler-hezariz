@@ -23,7 +23,7 @@ function init(){document.documentElement.lang=lang();document.documentElement.di
  if(standard&&!$('friendArenaStatus')){const line=document.createElement('p');line.id='friendArenaStatus';line.setAttribute('role','status');line.textContent=$('onlineStatus')?.textContent||'';$('shCheck')?.after(line);}
  bar=document.createElement('nav');bar.id='sh443Bar';bar.setAttribute('aria-label','Game actions');bar.hidden=true;
  const actions=[openMenu,()=>click(standard?'onlineResign':champion?'cpResign':'resign'),()=>click(standard?'onlineDraw':champion?'cpDraw':'draw'),music,mic,chat];
- for(let i=0;i<actions.length;i++){const b=button(i,actions[i]);if(tournament&&i>=4){b.disabled=true;b.title=t(11)}bar.append(b);}
+ for(let i=0;i<actions.length;i++){if(i===3)continue;const b=button(i,actions[i]);if(tournament&&i>=4){b.disabled=true;b.title=t(11)}bar.append(b);}
  document.body.append(bar);
  const menu=standard?document.querySelector('.shGameMenuPanel'):champion?$('cpMenu'):team?$('teamMenuPanel'):$('pmSettings');addMenuActions(menu);
  if(standard&&menu){const sound=document.createElement('button');sound.type='button';sound.textContent=lang()==='en'?'Move sound':lang()==='ar'?'صوت النقلات':'دەنگی جولە';sound.onclick=()=>click('shMute');menu.append(sound);}
