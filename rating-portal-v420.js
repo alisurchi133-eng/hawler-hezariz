@@ -54,14 +54,14 @@ export function mountRating(auth){
  let generation=0;
  method.onchange=()=>{proof2.required=method.value==='screenshots';proof2.parentElement.hidden=!proof2.required;name.placeholder=proof2.required?'Chess.com username':'https://www.chess.com/member/...';};method.onchange();
  async function refresh(u){
-  const e=++generation;form.hidden=true;withdraw.hidden=true;stats.replaceChildren();status.textContent='';
+  const e=++generation;const welcome=document.getElementById('ratingWelcome');if(welcome)welcome.hidden=!!u&&!u.isAnonymous;form.hidden=true;withdraw.hidden=true;stats.replaceChildren();status.textContent='';
   if(!u?.emailVerified||u.isAnonymous){form.reset();method.onchange();status.textContent='ئیمەیلی شابەند پشتڕاست بکەرەوە';return;}
   status.textContent='بارکردن…';
   try{
    const d=await requestRating(u,'/me');if(e!==generation||auth.currentUser?.uid!==u.uid)return;
    for(const m of ['rapid','blitz']){const r=d.ratings.find(x=>x.mode===m);stats.append(el('p',m.toUpperCase()+' · '+(r?.rating??1200)+' Elo · '+ratingLevel(r?.rating??1200)+' · '+(r?.games??0)+' یاری'));}
    for(const p of d.pending)stats.append(el('small','چاوەڕوانی پشکنین · '+p.mode+' · '+(p.delta>0?'+':'')+p.delta));
-   const c=d.claim;status.textContent=c?({pending:'چاوەڕوانی پەسەندکردنی ئەدمین',approved:'Chess.com پشتڕاست کراوەتەوە: '+c.username,rejected:'داواکاری ڕەتکرایەوە',withdrawn:'داواکاری هەڵوەشێندرایەوە',expired:'بەڵگە بەسەرچووە'}[c.status]||c.status)+(c.note?' · '+c.note:''):'ڕەیتینگی دەستپێک: 1200؛ یان بەڵگەی Chess.com بنێرە.';
+   const c=d.claim;if(welcome)welcome.hidden=c?.status==='approved';status.textContent=c?({pending:'چاوەڕوانی پەسەندکردنی ئەدمین',approved:'Chess.com پشتڕاست کراوەتەوە: '+c.username,rejected:'داواکاری ڕەتکرایەوە',withdrawn:'داواکاری هەڵوەشێندرایەوە',expired:'بەڵگە بەسەرچووە'}[c.status]||c.status)+(c.note?' · '+c.note:''):'ڕەیتینگی دەستپێک: 1200؛ یان بەڵگەی Chess.com بنێرە.';
    withdraw.hidden=c?.status!=='pending';
    form.hidden=['pending','approved'].includes(c?.status)||d.ratings.some(r=>['rapid','blitz'].includes(r.mode)&&r.games>0)||d.pending.length>0;
   }catch(e2){if(e===generation)status.textContent=e2.message;}
