@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id),page=location.pathname.split('/').pop()||'index.html';
-const standard=['friend-game.html','matchmaking.html'].includes(page),champion=['champion.html','champion-game.html'].includes(page),team=page==='team-battle.html',tournament=page==='tournament-match.html';
+const standard=['friend-game.html','matchmaking.html'].includes(page),champion=['champion.html','champion-game.html'].includes(page),team=['team-battle.html','team-game.html'].includes(page),tournament=page==='tournament-match.html';
 const arena=standard||champion||team||tournament;
 const lang=()=>{try{return ['ckb','ar','en'].includes(localStorage.getItem('shabandLang'))?localStorage.getItem('shabandLang'):'ckb'}catch{return 'ckb'}};
 const words={ckb:['مینیو','وازهێنان','یەکسانی','موزیک','مایک','چات','ژوور','سەرەکی','ئۆنلاین','ڕێکخستن','داخستن','ئەم بەشە پشتگیری ناکات'],ar:['القائمة','استسلام','تعادل','الموسيقى','الميكروفون','الدردشة','الغرفة','الرئيسية','عبر الإنترنت','الإعدادات','إغلاق','غير متاح في هذا الوضع'],en:['Menu','Resign','Draw','Music','Mic','Chat','Room','Home','Online','Settings','Close','Not available in this mode']};
