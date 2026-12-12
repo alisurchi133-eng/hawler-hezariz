@@ -66,3 +66,7 @@ body.sh443-active.sh443-chat :is(#sh443ChampionChat,#onlinePanel[open],#room>.pa
 body.sh443-active :is(#challengeInboxButton,#promotion:not([hidden])){bottom:calc(var(--bar-bottom) + var(--bar-height) + 8px)!important}
 @media(max-height:650px){body.sh443-active{--bar-lift:8px;--bar-height:54px}body.sh443-active #sh443Bar button{height:46px!important;min-height:46px!important}body.sh443-active #sh443Bar svg{width:23px!important;height:23px!important}}
 @media(orientation:landscape) and (max-height:550px){body.sh443-active{--bar-lift:4px;--bar-height:46px;--sh443-board:min(100vw,calc(100dvh - 78px - var(--bar-height) - var(--bar-bottom) - env(safe-area-inset-top,0px)))}body.sh443-active #sh443Bar button{height:40px!important;min-height:40px!important}body.sh443-active #sh443Bar svg{width:20px!important;height:20px!important}}
+
+/* Team arena uses the same board and clock sizing as friend games. */
+body.sh443-active #match>.player{width:var(--sh443-board)!important;min-height:32px!important;max-height:44px!important;padding:2px 6px!important;background:transparent!important;margin:0!important;flex:none!important}
+body.sh443-active #match #gameStatus{margin:0!important;min-height:0!important}
