@@ -42,3 +42,14 @@ body.sh443-active #challengeInboxButton{bottom:calc(58px + env(safe-area-inset-b
 body.sh443-active #chatLog,body.sh443-active #chat{max-height:125px!important;overflow:auto!important}
 body.sh443-active #promotion:not([hidden]){position:fixed;z-index:1400;bottom:calc(64px + env(safe-area-inset-bottom));background:#25221a;padding:8px;border-radius:9px}
 @media (orientation:landscape) and (max-height:550px){body.sh443-active{--sh443-board:min(calc(100vw - 10px),calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}body.sh443-active :is(.playerline,#top,#bottom,#match>.line,#match>.player){min-height:28px!important;max-height:32px!important}body.sh443-active :is(.clock,.shClock){font-size:15px!important;padding:2px 4px!important}}
+
+html[dir=ltr] #sh443Nav{top:max(68px,calc(env(safe-area-inset-top) + 52px))}
+body.sh443-active #shWork>#shCheck:empty{display:none!important}
+body.sh443-active #shWork>#shCheck:not(:empty){display:block!important}
+body.sh443-active #shWork>#friendArenaStatus{display:block!important}
+body.sh443-active #match>#gameStatus{display:block!important}
+body.sh443-active #matchMenu:not([open]),body.sh443-active #teamMenu:not([open]){display:none!important}
+body.sh443-active #sh443ChampionRoom[hidden],body.sh443-active #sh443ChampionChat[hidden]{display:none!important}
+body.sh443-active.sh443-extra #room>.panel:first-child :is(.row,.team ol,.team button,#phaseText)[hidden]{display:none!important}
+body.sh443-active.sh443-extra #sh443ChampionRoom :is(#roomCode,#copy)[hidden]{display:none!important}
+@media(orientation:landscape) and (max-height:430px){body.sh443-active #shWork{display:flex!important}}
