@@ -1,7 +1,20 @@
 const BASE='https://shaband-api.alisurchi133.workers.dev/api/rating';
 export async function requestRating(user,path,body){
- const res=await fetch(BASE+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+await user.getIdToken(),'Content-Type':'application/json'},cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});
- const data=await res.json();if(!res.ok)throw Error(data.error||'Rating service unavailable');return data;
+ if(!user||user.isAnonymous)throw Error('سەرەتا بچۆ ژوورەوە');
+ const send=async(force=false)=>{
+  const token=await user.getIdToken(force);
+  const headers={Authorization:'Bearer '+token};
+  if(body!==undefined)headers['Content-Type']='application/json';
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+  try{return await fetch(BASE+path,{method:body===undefined?'GET':'POST',headers,cache:'no-store',signal:controller.signal,body:body===undefined?undefined:JSON.stringify(body)});}
+  catch(e){throw Error('پەیوەندی بە سێرڤەری ڕەیتینگ سەرکەوتوو نەبوو؛ ئینتەرنێت بپشکنە و دووبارە دۆخ نوێ بکەرەوە.');}
+  finally{clearTimeout(timer);}
+ };
+ let res=await send();
+ if(res.status===401)res=await send(true);
+ let data;try{data=await res.json();}catch{throw Error('وەڵامی سێرڤەر هەڵەیە ('+res.status+')');}
+ if(!res.ok)throw Error(data.error||'Rating service unavailable ('+res.status+')');
+ return data;
 }
 export function ratingLevel(n){
  if(n<800)return 'سەرەتایی';
