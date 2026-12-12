@@ -285,6 +285,31 @@
         ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && auth.uid === $uid && !data.exists() && newData.isString() && newData.parent().parent().child('usernames').child(newData.val()).val() === auth.uid",
         ".validate": "newData.val().matches(/^[a-z0-9_]{3,24}$/)"
       }
+    },
+    "friendLinks": {
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && auth.uid === $uid",
+        "$other": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && (auth.uid === $uid || auth.uid === $other) && $uid !== $other && ((!newData.exists() && !newData.parent().parent().parent().child('friendPairs').child($uid).child($other).exists() && !newData.parent().parent().parent().child('friendPairs').child($other).child($uid).exists()) || (newData.exists() && ((newData.parent().parent().parent().child('friendPairs').child($uid).child($other).exists() && newData.parent().parent().parent().child('friendPairs').child($uid).child($other).child('sender').val() === newData.child('sender').val() && newData.parent().parent().parent().child('friendPairs').child($uid).child($other).child('status').val() === newData.child('status').val()) || (newData.parent().parent().parent().child('friendPairs').child($other).child($uid).exists() && newData.parent().parent().parent().child('friendPairs').child($other).child($uid).child('sender').val() === newData.child('sender').val() && newData.parent().parent().parent().child('friendPairs').child($other).child($uid).child('status').val() === newData.child('status').val()))))",
+          ".validate": "newData.hasChildren(['sender','status'])",
+          "sender": {
+            ".validate": "newData.val() === $uid || newData.val() === $other"
+          },
+          "status": {
+            ".validate": "newData.val() === 'pending' || newData.val() === 'accepted'"
+          },
+          "$extra": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "profileSharing": {
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && (auth.uid === $uid || (root.child('publicPlayers').child($uid).exists() && !root.child('playerBlocks').child($uid).child(auth.uid).exists() && !root.child('playerBlocks').child(auth.uid).child($uid).exists()))",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && auth.uid === $uid",
+        ".validate": "newData.isBoolean()"
+      }
     }
   }
 }
