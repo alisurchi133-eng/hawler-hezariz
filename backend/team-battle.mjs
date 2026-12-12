@@ -146,7 +146,7 @@ export async function teamApi(request,db,user,path){
    if(input.session!==null&&!planning(room))return err('Voice disabled during battle',403);
    if(input.session!==null&&(!sessionPattern.test(input.session||'')||typeof input.session!=='string'))return err('Invalid voice session');
    me.voice=input.session;me.lastSeen=now;changed=true;
-  }else if(method==='POST'&&['move','draw','resign'].includes(action)){
+  }else if(method==='POST'&&['move','draw','resign','acceptDraw','rejectDraw'].includes(action)){
    const g=room.games.find(x=>x.white_uid===user.uid||x.black_uid===user.uid);
    if(room.phase!=='playing'||input.round!==room.round||g?.status!=='active'){
     if(changed&&!await save(db,entry))continue;
