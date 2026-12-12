@@ -216,22 +216,19 @@ function render(){
  document.body.classList.remove("learn","exam","game","online","puzzle","review"); document.body.classList.add(S.mode);
  document.querySelectorAll("[data-m]").forEach(b=>b.classList.toggle("on",b.dataset.m===S.mode));
  const bd=S.g.board(),tg=S.sel?S.g.moves({square:S.sel,verbose:true}).map(m=>m.to):[];
- let h="";
+ const cells=[];
  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
   const rr=S.flip?7-r:r,cc=S.flip?7-c:c,sq="abcdefgh"[cc]+(8-rr),p=bd[rr][cc];
   let cl="s "+((rr+cc)%2?"d":"l");
   if(S.last&&(S.last.from===sq||S.last.to===sq))cl+=" lm";
   if((S.mode==="game"||S.mode==="online")&&(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq)))cl+=" pm";if(S.sel===sq)cl+=" sl";if(S.hint===sq)cl+=" ht";if(S.bad===sq)cl+=" bd2";if(tg.includes(sq))cl+=" tg";
-  h+=`<div class="${cl}" data-q="${sq}">${p?`<span class="p ${p.color}" style="display:block;width:90%;height:90%">${shPiece(p.color,p.type)}</span>`:""}${c===0?`<i class="rk">${8-rr}</i>`:""}${r===7?`<i class="fl">${"abcdefgh"[cc]}</i>`:""}</div>`;
+  const content=`${p?`<span class="p ${p.color}" style="display:block;width:90%;height:90%">${shPiece(p.color,p.type)}</span>`:""}${c===0?`<i class="rk">${8-rr}</i>`:""}${r===7?`<i class="fl">${"abcdefgh"[cc]}</i>`:""}`;cells.push({sq,cl,content});
  }
  const boardEl=$("bd");
- const template=document.createElement("template");template.innerHTML=h;
- const next=Array.from(template.content.children);
- if(boardEl.children.length!==64||next.some((el,i)=>boardEl.children[i].dataset.q!==el.dataset.q)){boardEl.replaceChildren(...next);}
- else next.forEach((el,i)=>{const old=boardEl.children[i];if(old.className!==el.className)old.className=el.className;if(old.innerHTML!==el.innerHTML)old.innerHTML=el.innerHTML;});$("pgi").style.width=(S.mode==="game"?0:S.g.history().length/S.line.length*100)+"%";
+ if(boardEl.children.length!==64||cells.some((el,i)=>boardEl.children[i].dataset.q!==el.sq)){const frag=document.createDocumentFragment();for(const cell of cells){const el=document.createElement('div');el.dataset.q=cell.sq;el.className=cell.cl;el.innerHTML=cell.content;el._shContent=cell.content;frag.append(el)}boardEl.replaceChildren(frag);}else cells.forEach((cell,i)=>{const el=boardEl.children[i];if(el.className!==cell.cl)el.className=cell.cl;if(el._shContent!==cell.content){el.innerHTML=cell.content;el._shContent=cell.content;}});$("pgi").style.width=(S.mode==="game"?0:S.g.history().length/S.line.length*100)+"%";
  $("continueRow").hidden=!(S.mode==="exam"&&!S.pending&&S.g.history().length===S.line.length); $("continueGame").disabled=S.g.game_over(); $("continueNote").textContent=S.g.game_over()?"ئەم هێڵە بە کۆتایی یاری دەگات؛ ئۆپێنینگێکی تر هەڵبژێرە.":"هەمان پۆزیشەن دەپارێزرێت؛ ئاستی Elo لە بەشی یاری هەڵبژێرە.";
  const learn=S.mode==="learn",list=learn?S.line:S.g.history();
- $("mv").innerHTML=list.map((m,i)=>(i%2?"":`<b>${(i>>1)+1}.</b>`)+`<span data-i="${i}" class="${learn&&i+1===S.ply?"cur":""}">${m}</span>`).join("");
+ const moveHTML=list.map((m,i)=>(i%2?"":`<b>${(i>>1)+1}.</b>`)+`<span data-i="${i}" class="${learn&&i+1===S.ply?"cur":""}">${m}</span>`).join("");if($("mv")._shContent!==moveHTML){$("mv").innerHTML=moveHTML;$("mv")._shContent=moveHTML;}
  if(learn){showWhy();ask(`${S.ply} / ${S.line.length}`);res(S.cut?"هێڵەکە کورت کراوەتەوە چونکە جولەیەکی نایاسایی تێدا بوو.":"")}
  else if(S.mode!=="game") $("sc").textContent=`ڕاست: ${S.ok} · هەڵە: ${S.no}`;
 }
