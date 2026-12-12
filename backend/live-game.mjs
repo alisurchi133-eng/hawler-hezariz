@@ -57,11 +57,12 @@ export function play(match, color, action, body, now) {
   match=heartbeat(match,color,now);
   const remaining = Math.min(match[activeClock], clockDeadline(match) - now);
   if (remaining <= 0) return { match: expire(match,now) };
-  if (action === 'resign' || (action === 'draw' && match.drawOffer && match.drawOffer !== color)) {
-    const result = action === 'draw' ? '1/2-1/2' : color === 'w' ? '0-1' : '1-0';
+  if (action === 'acceptDraw' || action === 'rejectDraw') { if (!match.drawOffer || match.drawOffer === color) return { match }; if(action === 'rejectDraw') return {match:{...match,drawOffer:null}}; }
+  if (action === 'resign' || action === 'acceptDraw') {
+    const result = action === 'acceptDraw' ? '1/2-1/2' : color === 'w' ? '0-1' : '1-0';
     return { match: finish({ ...match, [activeClock]: remaining }, result, action) };
   }
-  if (action === 'draw') return { match: { ...match, drawOffer: color } };
+  if (action === 'draw') return { match: match.drawOffer ? match : { ...match, drawOffer: color } };
   if (color !== match.turn) return { error: 'It is not your turn', status: 409 };
   if (body.ply !== match.ply) return { error: 'The board has changed', status: 409 };
   if (![body.from, body.to].every(square => typeof square === 'string' && /^[a-h][1-8]$/.test(square)) ||
