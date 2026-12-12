@@ -53,3 +53,16 @@ body.sh443-active #sh443ChampionRoom[hidden],body.sh443-active #sh443ChampionCha
 body.sh443-active.sh443-extra #room>.panel:first-child :is(.row,.team ol,.team button,#phaseText)[hidden]{display:none!important}
 body.sh443-active.sh443-extra #sh443ChampionRoom :is(#roomCode,#copy)[hidden]{display:none!important}
 @media(orientation:landscape) and (max-height:430px){body.sh443-active #shWork{display:flex!important}}
+
+/* V444 approved design: floating music stays unchanged, five raised actions. */
+body.sh443-active{--bar-lift:clamp(12px,7dvh,64px);--bar-bottom:calc(var(--bar-lift) + env(safe-area-inset-bottom,0px));--bar-height:68px;--sh443-board:min(100vw,calc(100dvh - 116px - var(--bar-height) - var(--bar-bottom) - env(safe-area-inset-top,0px)),980px)}
+body.sh443-active main{padding-bottom:calc(var(--bar-bottom) + var(--bar-height) + 8px)!important}
+body.sh443-active #sh443Bar{bottom:var(--bar-bottom)!important;inset-inline:0!important;width:min(100%,980px)!important;margin-inline:auto!important;gap:4px!important;padding:4px 6px!important;background:#102b23!important;border-top:1px solid #8c744477!important;height:var(--bar-height)!important}
+body.sh443-active #sh443Bar button{min-height:58px!important;height:58px!important;border:1px solid #b39552!important;border-radius:15px!important;background:#102b23!important;padding:4px 1px!important;gap:3px!important;color:#f0d89a!important}
+body.sh443-active #sh443Bar svg{width:29px!important;height:29px!important}
+body.sh443-active #sh443Bar span{font-size:clamp(10px,3vw,13px)!important}
+body.sh443-active :is(#bd,#board){border-radius:7px!important}
+body.sh443-active.sh443-chat :is(#sh443ChampionChat,#onlinePanel[open],#room>.panel.sh443-team-chat),body.sh443-active.sh443-extra :is(#sh443ChampionRoom,#room>.panel:first-child),body.sh443-active.sh443-menu :is(#shWork>.navrow>.shGameMenu,#cpWrap,#teamMenu,#matchMenu){bottom:calc(var(--bar-bottom) + var(--bar-height) + 5px)!important;max-height:calc(100dvh - var(--bar-bottom) - var(--bar-height) - 20px)!important}
+body.sh443-active :is(#challengeInboxButton,#promotion:not([hidden])){bottom:calc(var(--bar-bottom) + var(--bar-height) + 8px)!important}
+@media(max-height:650px){body.sh443-active{--bar-lift:8px;--bar-height:54px}body.sh443-active #sh443Bar button{height:46px!important;min-height:46px!important}body.sh443-active #sh443Bar svg{width:23px!important;height:23px!important}}
+@media(orientation:landscape) and (max-height:550px){body.sh443-active{--bar-lift:4px;--bar-height:46px;--sh443-board:min(100vw,calc(100dvh - 78px - var(--bar-height) - var(--bar-bottom) - env(safe-area-inset-top,0px)))}body.sh443-active #sh443Bar button{height:40px!important;min-height:40px!important}body.sh443-active #sh443Bar svg{width:20px!important;height:20px!important}}
