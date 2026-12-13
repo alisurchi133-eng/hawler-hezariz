@@ -3,6 +3,9 @@ import test from 'node:test';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {teamApi,advanceTeam,teamView} from './team-battle.mjs';
 import {newGame} from './live-game.mjs';
+import {GameSignals} from './realtime.mjs';
+function socketFor(uid,key){return {attachment:{uid,key,protocol:'shaband.v2',expires:Date.now()+300000,lastCommand:0},messages:[],deserializeAttachment(){return this.attachment},serializeAttachment(a){this.attachment=a},send(s){this.messages.push(JSON.parse(s))},close(){}}}
+
 
 test('Team rooms: capacity, privacy, score, authorization and round rotation',async t=>{
  const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,script:'export default {}',d1Databases:['DB']}));
@@ -39,8 +42,16 @@ test('Team rooms: capacity, privacy, score, authorization and round rotation',as
  assert.ok(started.boards.every(g=>!('fen' in g)&&!('pgn' in g)&&!('ply' in g)));
  await call('outside',p+'/move',{round:1,ply:0,from:'e2',to:'e4'},404);
  await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e5'},400);
- const moved=await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e4'});
- assert.equal(moved.game.ply,1);
+ const wsA=socketFor('A1','team-'+created.code),wsB=socketFor('B1','team-'+created.code),wsOther=socketFor('A2','team-'+created.code);
+ const native=new GameSignals({getWebSockets:()=>[wsA,wsB,wsOther]},{DB});
+ const command=JSON.stringify({type:'command',id:1,action:'move',input:{round:1,ply:0,from:'e2',to:'e4'}});
+ await native.webSocketMessage(wsA,command);
+ assert.equal(wsA.messages[0].status,200);
+ const moved=wsA.messages[0].state;
+ assert.equal(moved.game.ply,1);assert.ok(moved.revision>started.revision);
+ assert.equal(wsB.messages[0].state.game.ply,1);assert.equal(wsB.messages[0].state.game.color,'b');
+ assert.equal(wsOther.messages[0].state.game.ply,0);assert.ok(!JSON.stringify(wsOther.messages[0].state.boards).includes('e4'));
+ await native.webSocketMessage(wsA,command);assert.equal(wsA.messages.at(-1).status,409);
  const other=await call('A2',p);
  assert.equal(other.game.ply,0);assert.ok(!JSON.stringify(other.boards).includes('e4'));
  await call('A1',p+'/move',{round:1,ply:0,from:'e2',to:'e4'},409);

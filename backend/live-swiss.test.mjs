@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import worker from './worker.mjs';
+import {GameSignals} from './realtime.mjs';
+function socketFor(uid,key){return {attachment:{uid,key,protocol:'shaband.v2',expires:Date.now()+300000,lastCommand:0},messages:[],deserializeAttachment(){return this.attachment},serializeAttachment(a){this.attachment=a},send(s){this.messages.push(JSON.parse(s))},close(){}}}
+
 
 const jwks = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const project = 'swiss-test';
@@ -113,7 +116,18 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(observed.ply, 1);
   assert.equal(observed.turn, 'b');
   assert.ok(observed.whiteTimeMs > 180000);
-  await request(black, game + '/move', { from: 'e7', to: 'e5', ply: 1 });
+  const nativeKey='swiss-'+first.id,wsWhite=socketFor(white,nativeKey),wsBlack=socketFor(black,nativeKey);
+  const native=new GameSignals({getWebSockets:()=>[wsWhite,wsBlack]},env);
+  const command=JSON.stringify({type:'command',id:1,action:'move',input:{from:'e7',to:'e5',ply:1}});
+  await native.webSocketMessage(wsBlack,command);
+  assert.equal(wsBlack.messages[0].status,200);
+  assert.equal(wsBlack.messages[0].state.color,'b');
+  assert.equal(wsWhite.messages[0].type,'state');
+  assert.equal(wsWhite.messages[0].state.color,'w');
+  assert.equal(wsWhite.messages[0].state.ply,2);
+  await native.webSocketMessage(wsBlack,command);
+  assert.equal(wsBlack.messages.at(-1).status,409);
+  assert.equal((await request(white,game)).ply,2);
   await request(white, game + '/move', { from: 'g2', to: 'g4', ply: 2 });
   const mate = await request(black, game + '/move', { from: 'd8', to: 'h4', ply: 3 });
   assert.equal(mate.reason, 'checkmate');

@@ -1,0 +1,2 @@
+SHABAND Turbo transport 3.14.0
+V484: deploy only after npm tests, bundle dry-run and isolated local load gate. Existing D1 game state and rules remain authoritative.
