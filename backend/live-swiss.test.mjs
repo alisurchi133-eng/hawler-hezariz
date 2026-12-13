@@ -39,7 +39,8 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
     return input + '.' + Buffer.from(signature).toString('base64url');
   }
   const tokens = new Map(await Promise.all(['Alice', 'Bob', 'Carol', 'Unverified'].map(async uid => [uid, await token(uid, uid !== 'Unverified')])));
-  const env = { DB, FIREBASE_PROJECT_ID: project };
+  const notifications=[];
+  const env = { DB, FIREBASE_PROJECT_ID: project, GAME_SIGNALS:{idFromName:key=>key,get:key=>({fetch:async(req,init)=>{notifications.push([key,typeof req==='string'?req:req.url,init?.method||req.method]);return new Response(null,{status:204})}})} };
   async function request(uid, path, body, expected = 200) {
     const response = await worker.fetch(new Request('https://shaband.test' + prefix + path, {
       method: body === undefined ? 'GET' : 'POST',
@@ -84,6 +85,11 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(lobby.phase, 'playing');
   assert.equal((await request('Bob', event)).assignment.id, lobby.assignment.id);
   const game = '/games/' + lobby.assignment.id;
+  const socketRequest=(uid,origin='https://alisurchi133-eng.github.io')=>worker.fetch(new Request('https://shaband.test/api/realtime/swiss-'+lobby.assignment.id,{headers:{Origin:origin,Upgrade:'websocket','Sec-WebSocket-Protocol':'shaband.v1, auth.'+tokens.get(uid)}}),env);
+  assert.equal((await socketRequest('Carol')).status,403);
+  assert.equal((await socketRequest('Unverified')).status,403);
+  assert.equal((await socketRequest('Alice','https://wrong.example')).status,403);
+  assert.equal((await socketRequest('Alice')).status,204); // stub Durable Object response
   const first = await request('Alice', game);
   const white = first.white.uid;
   const black = first.black.uid;
@@ -100,6 +106,7 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
     request(white, game + '/move', { from: 'f2', to: 'f3', ply: 0 }).catch(error => error),
   ]).then(responses => {
     assert.equal(responses.filter(result => result.ply === 1).length, 1);
+    assert.equal(notifications.filter(([key,url,method])=>key==='swiss-'+lobby.assignment.id&&url.endsWith('/notify')&&method==='POST').length,1);
     assert.equal(responses.filter(result => result.actual === 409).length, 1);
   });
   const observed = await request(black, game);

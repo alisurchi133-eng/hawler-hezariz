@@ -7,7 +7,8 @@ import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
 import {roomKey,allowedRoom,notifyRoom} from "./realtime.mjs";
 export {GameSignals} from "./realtime.mjs";
-const VERSION="3.13.0";
+const VERSION="3.13.1";
+async function signalAfterCommit(env,ctx,key){if(!env.GAME_SIGNALS||!key)return;const task=notifyRoom(env,key);if(typeof ctx?.waitUntil==="function")ctx.waitUntil(task);else await task;}
 const importedSigningKeys=new WeakMap();
 const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
 const ORIGIN="https://alisurchi133-eng.github.io";
@@ -83,14 +84,14 @@ if(url.pathname.startsWith("/api/team/")&&["GET","POST"].includes(request.method
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
 if(!user.verified)return json({error:"Verified account required"},403);
 const result=await teamApi(request,env.DB,user,url.pathname.slice("/api/team".length));
-if(request.method==="POST"&&result.status===200){const code=url.pathname.match(/^\/api\/team\/rooms\/([A-F0-9]{16})\//)?.[1];if(code)ctx.waitUntil(notifyRoom(env,"team-"+code));}
+if(request.method==="POST"&&result.status===200){const code=url.pathname.match(/^\/api\/team\/rooms\/([A-F0-9]{16})\//)?.[1];if(code)await signalAfterCommit(env,ctx,"team-"+code);}
 return json(result.body,result.status);
 }
 if(url.pathname.startsWith("/api/swiss/live/")&&["GET","POST"].includes(request.method)){
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
 if(!user.verified)return json({error:"Verified account required"},403);
 const result=await liveSwiss(request,env.DB,user,url.pathname.slice("/api/swiss/live".length));
-if(request.method==="POST"&&result.status===200){const id=url.pathname.match(/^\/api\/swiss\/live\/games\/(SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2})\//)?.[1];if(id)ctx.waitUntil(notifyRoom(env,"swiss-"+id));}
+if(request.method==="POST"&&result.status===200){const id=url.pathname.match(/^\/api\/swiss\/live\/games\/(SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2})\//)?.[1];if(id)await signalAfterCommit(env,ctx,"swiss-"+id);}
 return json(result.body,result.status);
 }
 if(url.pathname==="/api/me/avatar"&&["GET","POST"].includes(request.method)){
