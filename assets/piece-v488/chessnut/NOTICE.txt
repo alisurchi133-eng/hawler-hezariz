@@ -1,0 +1,4 @@
+Chessnut piece artwork: Alexis Luengas, Apache-2.0.
+Unmodified SVGs from https://github.com/lichess-org/lila/tree/eab0a91b911ee3ff50b29743fe017000c4e68932/public/piece/chessnut
+Original project: https://github.com/LexLuengas/chessnut-pieces
+License text included.
