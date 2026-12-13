@@ -157,7 +157,7 @@ function apply(next) {
     renderPromotion();
   }
   state = next;
-  syncedAt = performance.now();
+  syncedAt = performance.now()-(signal?.displayDelay?.()||0);
   if (state.status === 'finished') clearPM();
   if (changed) renderBoard();
   renderStatus();

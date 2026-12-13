@@ -6,7 +6,7 @@
  const key='shaband-board-style-v416',styles={lichess:{set:'cburnett',light:'#f0d9b5',dark:'#b58863'},green:{set:'chessnut',light:'#eeeed2',dark:'#769656'}};
  let chosen='lichess';try{const saved=localStorage.getItem(key);chosen=Object.prototype.hasOwnProperty.call(styles,saved)?saved:localStorage.getItem('shaband-board-theme')==='green'?'green':'lichess'}catch{}
  const root=document.documentElement;
- const piece=(c,p)=>'https://lichess1.org/assets/piece/'+styles[chosen].set+'/'+c+p.toUpperCase()+'.svg';
+ const piece=(c,p)=>'assets/piece-v488/'+styles[chosen].set+'/'+c+p.toUpperCase()+'.svg';
  const css=document.createElement('style');css.textContent=
  '#bd .s.l,#board .light{background:var(--sh-board-light)!important}#bd .s.d,#board .dark{background:var(--sh-board-dark)!important}'+
  '#board .pm,#board .premove,#bd .pm{box-shadow:inset 0 0 0 100px #a45ad477!important}'+
