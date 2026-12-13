@@ -17,7 +17,14 @@ export async function startStandalone(){
  return startChallenges(getAuth(app),getDatabase(app));
 }
 const names={friend:'یاری لەگەڵ هاوڕێ',champion:'فایزانی',team:'یاریی تیمی'};
-let friendItems=[],outgoingFriends=[],stopFriends=null;
+let friendItems=[],outgoingFriends=[],stopFriends=null,stopReceipts=null,receipts=[],outgoing=[];
+const outgoingKey=u=>'shaband-outgoing-challenges-v1:'+u;
+function saveOutgoing(u){try{localStorage.setItem(outgoingKey(u),JSON.stringify(outgoing.slice(-40)))}catch{}}
+function readOutgoing(u){try{const a=JSON.parse(localStorage.getItem(outgoingKey(u))||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.to==='string'&&Number.isFinite(x.at)&&now()-x.at<86400000):[]}catch{return []}}
+function matchReceipt(x,r){return x.to===r.to&&x.room===r.room&&x.mode===r.mode&&(x.exact?x.at===r.at:Math.abs(x.at-r.at)<=10000);}
+function receiptSignature(){return receipts.map(x=>[x.to,x.at,x.status].join(':')).join('|')+'|'+outgoing.map(x=>[x.to,x.at].join(':')).join('|');}
+function visibleReceipts(){return receipts.filter(x=>now()-x.answeredAt<86400000).sort((a,b)=>b.answeredAt-a.answeredAt);}
+function visibleOutgoing(){return outgoing.filter(x=>!receipts.some(r=>matchReceipt(x,r))&&now()-x.at<300000);}
 let user=null,epoch=0,stop=null,beatTimer=null,clockOffset=0,items=[],dialog,body,summary,activePicker=0,view='',inboxSignature='',openOnLoad=new URLSearchParams(location.search).get('inbox')==='1';
 const el=(tag,txt)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;return x};
 const btn=(txt,fn)=>{const b=el('button',txt);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){summary.textContent=e.message||String(e)}finally{if(b.isConnected)b.disabled=false}};return b};
@@ -33,9 +40,9 @@ function ui(){
 const validItems=()=>items.filter(v=>Number.isFinite(v.at)&&now()-v.at<300000&&v.at<=now()+10000).sort((a,b)=>b.at-a.at);
 function updateBadge(){
  ui();const pending=validItems(),count=pending.length+friendItems.length,b=document.getElementById('challengeInboxButton'),bell=document.getElementById('homeChallengeBell'),badge=document.getElementById('homeChallengeCount');
- b.hidden=!!bell||(!count&&!outgoingFriends.length);b.textContent='🔔 ئاگاداری ('+count+')';
+ b.hidden=!!bell||(!count&&!outgoingFriends.length&&!visibleReceipts().length&&!visibleOutgoing().length);b.textContent='🔔 ئاگاداری ('+count+')';
  if(bell){bell.classList.toggle('has-invites',!!count);bell.setAttribute('aria-label','بانگهێشتەکان ('+count+')');if(badge){badge.hidden=!count;badge.textContent=count>99?'99+':String(count)}}
- const signature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+outgoingFriends.map(x=>x.id).join(',')+'|'+(user?.uid||'');
+ const signature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+outgoingFriends.map(x=>x.id).join(',')+'|'+(user?.uid||'')+'|'+receiptSignature();
  if(dialog.open&&view==='inbox'&&signature!==inboxSignature)renderInbox();
 }
 let nextRegister=0;
@@ -51,12 +58,14 @@ async function resolveInvite(item,u,accept){
  const target=ref(db,'friendInvites/'+u.uid+'/'+item.sender);
  const current=await get(target);
  if(!sameInvite(current.val(),item))throw Error('بانگهێشت گۆڕاوە یان پێشتر وەڵام دراوەتەوە');
- const result=await runTransaction(target,v=>sameInvite(v,item)&&auth.currentUser?.uid===u.uid&&now()-item.at<300000?null:undefined,{applyLocally:false});
- if(!result.committed)throw Error('بانگهێشت گۆڕاوە یان پێشتر وەڵام دراوەتەوە');
+ let confirmed=false;
+ try{await update(ref(db),{['friendInvites/'+u.uid+'/'+item.sender]:null,['challengeReceipts/'+item.sender+'/'+u.uid]:{room:item.room,mode:item.mode,at:item.at,status:accept?'accepted':'rejected',answeredAt:serverTimestamp()}});confirmed=true;}catch(e){if(!/permission.denied/i.test(String(e.code||e.message)))throw e;
+ const result=await runTransaction(target,v=>sameInvite(v,item)&&auth.currentUser?.uid===u.uid&&now()-item.at<300000?null:undefined,{applyLocally:false});if(!result.committed)throw Error('بانگهێشت گۆڕاوە یان پێشتر وەڵام دراوەتەوە');}
+ summary.textContent=confirmed?'وەڵام بۆ نێرەر نێردرا ✓':'وەڵام تۆمار کرا؛ ئاگاداری نێرەر پێویستی بە Firebase Rules ـی نوێ هەیە';
  if(accept&&auth.currentUser?.uid===u.uid)location.href=destination(item.mode,item.room);
 }
 function renderInbox(){
- const pending=validItems(),u=user;inboxSignature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+outgoingFriends.map(x=>x.id).join(',')+'|'+(u?.uid||'');
+ const pending=validItems(),u=user;inboxSignature=pending.map(i=>[i.sender,i.room,i.mode,i.at].join(':')).join('|')+'|'+friendItems.map(x=>x.id+':'+x.status).join(',')+'|'+outgoingFriends.map(x=>x.id).join(',')+'|'+(u?.uid||'')+'|'+receiptSignature();
  document.getElementById('challengeTitle').textContent='🔔 ئاگاداری و داواکارییەکان';
  summary.textContent=u?(pending.length+' بانگهێشتی یاری · '+friendItems.length+' داواکاری هاوڕێیەتی'):'بە ئەکاونتی شابەند بچۆ ژوورەوە';
  body.replaceChildren();
@@ -77,7 +86,9 @@ function renderInbox(){
   get(ref(db,'publicPlayers/'+item.sender)).then(s=>{if(label.isConnected&&auth.currentUser?.uid===u.uid)label.textContent=(s.val()?.name||'هاوڕێ')+' · '+(names[item.mode]||names.friend)}).catch(()=>{});
   const accept=btn('✓ قبوڵکردن · Accept',()=>resolveInvite(item,u,true)),reject=btn('× ڕەتکردنەوە · Reject',()=>resolveInvite(item,u,false));reject.style.background='#543029';row.append(accept,reject);body.append(row);
  }
- if(!pending.length&&!friendItems.length&&!outgoingFriends.length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
+ for(const item of visibleOutgoing()){const row=el('article');row.append(el('span',(item.name||'هاوڕێ')+' · '+names[item.mode]+' · چاوەڕوانی وەڵام'));row.append(btn('هەڵوەشاندنەوە',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const target=ref(db,'friendInvites/'+item.to+'/'+u.uid);if(!item.exact)throw Error('Firebase Rules ـی نوێ پێویستە');const tx=await runTransaction(target,v=>sameInvite(v,item)?null:undefined,{applyLocally:false});if(!tx.committed)throw Error('بانگهێشت گۆڕاوە');outgoing=outgoing.filter(x=>x!==item);saveOutgoing(u.uid);renderInbox()}));body.append(row);}
+ for(const item of visibleReceipts()){const row=el('article'),label=el('span',(names[item.mode]||'چالێنج')+' · '+(item.status==='accepted'?'✓ قبوڵ کرا':'× ڕەت کرایەوە'));row.append(label);get(ref(db,'publicPlayers/'+item.to)).then(v=>{if(label.isConnected&&auth.currentUser?.uid===u.uid)label.textContent=(v.val()?.name||'هاوڕێ')+' · '+label.textContent}).catch(()=>{});body.append(row);}
+ if(!pending.length&&!friendItems.length&&!outgoingFriends.length&&!visibleOutgoing().length&&!visibleReceipts().length)body.append(el('p','هیچ بانگهێشتێکی نوێ نییە'));
  const status=deviceStatus(u.uid);
  const note=el('p',status==='unsupported'?'بۆ iPhone، شابەند لە Home Screen دابنێ. ئەم براوسەرە نۆتیفیکەیشنی سیستەم پشتگیری ناکات.':status==='denied'?'نۆتیفیکەیشن لە ڕێکخستنەکانی براوسەر بلۆک کراوە.':status==='enabled'?(pushReady(u.uid)?'Push چالاکە ✓ — تەنانەت کاتێک شابەند داخراوە.':'ڕێگەپێدان چالاکە؛ تۆمارکردنی Push هێشتا پشتڕاست نەکراوەتەوە.'):'بۆ وەرگرتنی نۆتیفیکەیشنی سیستەم، ڕێگەپێدان چالاک بکە.');
  body.append(note);
@@ -92,9 +103,8 @@ export async function openChallenge(mode,room,options={}){
  checkRoom();
  const e=++activePicker;view='picker';document.getElementById('challengeTitle').textContent='هاوڕێکانم · '+names[mode];summary.textContent='گەڕان بەدوای هاوڕێکان…';body.replaceChildren();if(!dialog.open)dialog.showModal();
  try{
- const blocks=(await get(ref(db,'playerBlocks/'+u.uid))).val()||{};
+ const [blockSnap,linkSnap]=await Promise.all([get(ref(db,'playerBlocks/'+u.uid)),get(ref(db,'friendLinks/'+u.uid))]);const blocks=blockSnap.val()||{},links=linkSnap.val()||{};
  const memberIds=new Set(checkRoom()?.members||[]);
- const links=(await get(ref(db,'friendLinks/'+u.uid))).val()||{};
  const candidates=new Map();
  for(const [id,v] of Object.entries(links))if(v?.status==='accepted'&&id!==u.uid&&!blocks[id]&&!memberIds.has(id))candidates.set(id,null);
  // Legacy pairs may not have been indexed yet. Keep the old discovery path as a fallback.
@@ -106,12 +116,12 @@ export async function openChallenge(mode,room,options={}){
   try{const p=await get(ref(db,pair(u.uid,id))),v=p.val();if(v?.status!=='accepted')return null;
   const [profile,presence]=await Promise.allSettled([get(ref(db,'publicPlayers/'+id)),get(ref(db,'friendPresence/'+id))]);
   const name=profile.status==='fulfilled'?profile.value.val()?.name:null;
-  if(auth.currentUser?.uid===u.uid)try{await update(ref(db),{['friendLinks/'+u.uid+'/'+id]:v,['friendLinks/'+id+'/'+u.uid]:v});}catch(err){console.warn('Legacy friend index',err.code);}
+  if(auth.currentUser?.uid===u.uid&&links[id]?.status!=='accepted')try{await update(ref(db),{['friendLinks/'+u.uid+'/'+id]:v,['friendLinks/'+id+'/'+u.uid]:v});}catch(err){console.warn('Legacy friend index',err.code);}
   return {id,name:name||oldName||'هاوڕێ',online:presence.status==='fulfilled'&&online(presence.value.val())};
   }catch(err){readErrors++;console.warn('Friend lookup',err.code||err.message);return null}
  }));
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
- for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span',(m.online?'🟢 ':'⚪ ')+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;await set(ref(db,'friendInvites/'+m.id+'/'+u.uid),value);summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));try{const push=await dispatchPush(u,m.id);summary.textContent=push.sent?'بانگهێشت و Push نێردران ✓':'بانگهێشت نێردرا ✓ · Push: '+(push.limited?'چاوەڕوان بە':push.failed?'ناردن سەرکەوتوو نەبوو':'هیچ ئامێرێکی چالاک نییە');}catch(e){summary.textContent='بانگهێشت نێردرا ✓ · Push: '+e.message;}}));body.append(row)}
+ for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span',(m.online?'🟢 ':'⚪ ')+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;const target=ref(db,'friendInvites/'+m.id+'/'+u.uid),sentAt=now();await set(target,value);let at=sentAt,exact=false;try{const saved=(await get(target)).val();if(saved?.room===room&&Number.isFinite(saved.at)){at=saved.at;exact=true}}catch{}if(auth.currentUser?.uid===u.uid){outgoing=outgoing.filter(x=>x.to!==m.id);outgoing.push({to:m.id,room,mode,at,exact,name:m.name});saveOutgoing(u.uid);updateBadge();}summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));try{const push=await dispatchPush(u,m.id);summary.textContent=push.sent?'بانگهێشت و Push نێردران ✓':'بانگهێشت نێردرا ✓ · Push: '+(push.limited?'چاوەڕوان بە':push.failed?'ناردن سەرکەوتوو نەبوو':'هیچ ئامێرێکی چالاک نییە');}catch(e){summary.textContent='بانگهێشت نێردرا ✓ · Push: '+e.message;}}));body.append(row)}
  }
  if(e!==activePicker)return;if(!count)body.append(el('p','هیچ هاوڕێیەکی قبوڵکراو نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێ · 🟢 Online / ⚪ Offline'+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
  }catch(e){summary.textContent='هەڵە: '+e.message;}
@@ -120,12 +130,13 @@ function install(){
 window.shabandOpenInvites=openChallenge;
 ui();onValue(ref(db,'.info/serverTimeOffset'),s=>{clockOffset=Number(s.val())||0});
 onAuthStateChanged(auth,u=>{
- const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;stopFriends?.();stopFriends=null;user=null;items=[];friendItems=[];outgoingFriends=[];
+ const old=user,e=++epoch;clearInterval(beatTimer);stop?.();stop=null;stopFriends?.();stopFriends=null;stopReceipts?.();stopReceipts=null;user=null;items=[];friendItems=[];outgoingFriends=[];outgoing=[];receipts=[];
  if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush(old.uid).catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
  activePicker++;
  if(dialog.open&&view==='picker')dialog.close();
  if(!u||u.isAnonymous||!u.emailVerified){updateBadge();if(openOnLoad){openOnLoad=false;showInbox();}return;}
- user=u;updateBadge();
+ user=u;outgoing=readOutgoing(u.uid);updateBadge();
+ stopReceipts=onValue(ref(db,'challengeReceipts/'+u.uid),snap=>{if(e!==epoch)return;receipts=[];snap.forEach(c=>{const v=c.val();if(v&&['accepted','rejected'].includes(v.status)&&Number.isFinite(v.at)&&Number.isFinite(v.answeredAt))receipts.push({...v,to:c.key})});updateBadge();},err=>{if(e===epoch)console.warn('Challenge response rules',err.code)});
  stopFriends=onValue(ref(db,'friendLinks/'+u.uid),snap=>{if(e!==epoch)return;friendItems=[];outgoingFriends=[];snap.forEach(c=>{const v=c.val();if(v?.status!=='pending')return;if(v.sender===c.key)friendItems.push({id:c.key,status:v.status});else if(v.sender===u.uid)outgoingFriends.push({id:c.key,status:v.status});});updateBadge();},err=>{console.warn('Friend requests',err.code);});
  const beat=()=>{if(e===epoch)set(ref(db,'friendPresence/'+u.uid),serverTimestamp()).catch(()=>{});};
  beat();beatTimer=setInterval(()=>{beat();updateBadge();syncNotifications();},25000);

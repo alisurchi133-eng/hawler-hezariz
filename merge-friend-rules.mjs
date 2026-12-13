@@ -16,5 +16,10 @@ if(!current.mode){
 }else{
  assert(current['.write'].includes("newData.child('mode').val() === 'team'")&&current.room['.validate']===patch.room['.validate']&&current.mode['.validate']===patch.mode['.validate'],'Existing mode rule differs; review manually');
 }
+const fullPatch=JSON.parse(fs.readFileSync(new URL('./Firebase_FriendInvites_PATCH.json',import.meta.url),'utf8'));
+assert(!current['.read']||current['.read']===patch['.read'],'Existing child read differs; review manually');
+current['.read']=patch['.read'];
+assert(!doc.rules.challengeReceipts||JSON.stringify(doc.rules.challengeReceipts)===JSON.stringify(fullPatch.challengeReceipts),'Existing receipt rules differ; review manually');
+doc.rules.challengeReceipts=fullPatch.challengeReceipts;
 fs.writeFileSync(target,JSON.stringify(doc,null,2)+'\n',{flag:'wx'});
-console.log('Merged friendInvites only. Backup preserved. Output: '+target);
+console.log('Merged friendInvites and challengeReceipts only. Backup preserved. Output: '+target);

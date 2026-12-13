@@ -233,7 +233,8 @@
           },
           "mode": {
             ".validate": "newData.val() === 'friend' || newData.val() === 'champion' || newData.val() === 'team'"
-          }
+          },
+          ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.uid === $from || auth.uid === $to)"
         }
       }
     },
@@ -309,6 +310,33 @@
         ".read": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && (auth.uid === $uid || (root.child('publicPlayers').child($uid).exists() && !root.child('playerBlocks').child($uid).child(auth.uid).exists() && !root.child('playerBlocks').child(auth.uid).child($uid).exists()))",
         ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.token.email_verified === true && auth.uid === $uid",
         ".validate": "newData.isBoolean()"
+      }
+    },
+    "challengeReceipts": {
+      "$sender": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.uid === $sender",
+        "$recipient": {
+          ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.uid === $recipient && $sender !== $recipient && newData.exists() && root.child('friendInvites').child($recipient).child($sender).exists() && root.child('friendInvites').child($recipient).child($sender).child('at').val() >= now - 300000 && newData.child('at').val() === root.child('friendInvites').child($recipient).child($sender).child('at').val() && newData.child('room').val() === root.child('friendInvites').child($recipient).child($sender).child('room').val() && ((root.child('friendInvites').child($recipient).child($sender).child('mode').exists() && newData.child('mode').val() === root.child('friendInvites').child($recipient).child($sender).child('mode').val()) || (!root.child('friendInvites').child($recipient).child($sender).child('mode').exists() && newData.child('mode').val() === 'friend')) && !newData.parent().parent().parent().child('friendInvites').child($recipient).child($sender).exists()",
+          ".validate": "newData.hasChildren(['room','mode','at','status','answeredAt'])",
+          "room": {
+            ".validate": "newData.isString()"
+          },
+          "mode": {
+            ".validate": "newData.val() === 'friend' || newData.val() === 'champion' || newData.val() === 'team'"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "status": {
+            ".validate": "newData.val() === 'accepted' || newData.val() === 'rejected'"
+          },
+          "answeredAt": {
+            ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 10000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
       }
     }
   }
