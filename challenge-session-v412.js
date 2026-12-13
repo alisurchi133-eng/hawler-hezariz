@@ -51,12 +51,13 @@ function destination(mode,room){
  return mode==='team'?'profile.html?team=1&room='+encodeURIComponent(room):mode==='champion'?'champion.html?room='+encodeURIComponent(room):'friend.html?invite='+encodeURIComponent(room);
 }
 function sameInvite(v,item){return !!v&&v.room===item.room&&v.at===item.at&&(v.mode||'friend')===item.mode;}
-async function resolveInvite(item,u,accept){
+export async function resolveInvite(item,u,accept){
  if(!u||auth.currentUser?.uid!==u.uid)throw Error('سەرەتا بچۆ ژوورەوە');
  if(now()-item.at>=300000)throw Error('بانگهێشت بەسەرچووە');
  if(accept&&(document.body.classList.contains('live')||document.body.classList.contains('playing')||document.body.classList.contains('team-host'))&&!confirm('یاریی ئێستات بەجێبهێڵیت؟'))return;
  const target=ref(db,'friendInvites/'+u.uid+'/'+item.sender);
  const current=await get(target);
+ if(auth.currentUser?.uid!==u.uid)throw Error('Account changed');
  if(!sameInvite(current.val(),item))throw Error('بانگهێشت گۆڕاوە یان پێشتر وەڵام دراوەتەوە');
  let confirmed=false;
  try{await update(ref(db),{['friendInvites/'+u.uid+'/'+item.sender]:null,['challengeReceipts/'+item.sender+'/'+u.uid]:{room:item.room,mode:item.mode,at:item.at,status:accept?'accepted':'rejected',answeredAt:serverTimestamp()}});confirmed=true;}catch(e){if(!/permission.denied/i.test(String(e.code||e.message)))throw e;
