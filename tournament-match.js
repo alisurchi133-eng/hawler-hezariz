@@ -1,3 +1,4 @@
+import {connectSignals} from './realtime-v478.js';
 import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=375';
 
 const id = new URLSearchParams(location.search).get('match');
@@ -6,7 +7,8 @@ window.shabandBoardStyle?.add($('matchMenu'));
 const names = { w: 'سپی', b: 'ڕەش' };
 const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
 let state, syncedAt, board, selected, promotion, flipped, busy, timer;
-let generation = 0;
+let generation = 0,signal=null;
+window.addEventListener('pagehide',()=>signal?.close());
 let moveError = '';
 let queued = [], pmFrom = null;
 const pmMode = $('pmMode');
@@ -198,7 +200,7 @@ $('draw').onclick = () => submit('draw');
 $('resign').onclick = () => { if (confirm('واز دەهێنیت؟')) submit('resign'); };
 watchUser(user => {
   const active = ++generation;
-  clearTimeout(timer);
+  signal?.close();signal=null;clearTimeout(timer);
   state = null;
   moveError = '';
   clearPM();
@@ -207,8 +209,8 @@ watchUser(user => {
   if (!user) return message(signInMessage);
   if (!/^SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2}$/.test(id)) return message('یاری نەدۆزرایەوە');
   if (typeof Chess === 'undefined') return message('بۆردی شەترەنج بار نەبوو');
-  let polling=false,failures=0;const delay=()=>failures?Math.min(10000,1000*2**Math.min(failures,4)):document.hidden?3500:state?.status==='active'&&state.turn!==state.color?650:1600;
-  const wake=()=>{if(active!==generation){window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',visible);return;}if(polling||failures===Infinity||state?.status==='finished')return;clearTimeout(timer);timer=setTimeout(refresh,0)};
+  let polling=false,failures=0,wakePending=false;const delay=()=>failures?Math.min(10000,1000*2**Math.min(failures,4)):document.hidden?3500:signal?.alive()?2200:state?.status==='active'&&state.turn!==state.color?650:1600;
+  const wake=()=>{if(active!==generation){window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',visible);return;}if(failures===Infinity||state?.status==='finished')return;if(polling||busy){wakePending=true;return;}wakePending=false;clearTimeout(timer);timer=setTimeout(refresh,0)};
   window.addEventListener('online',wake);const visible=()=>{if(!document.hidden)wake()};document.addEventListener('visibilitychange',visible);
   async function refresh() {
     if(active!==generation||polling)return;polling=true;
@@ -218,12 +220,13 @@ watchUser(user => {
       const next = await swiss(path);
       if (active !== generation) return;
       if(busy)return;failures=0;document.body.dataset.syncRtt=String(Math.round(performance.now()-started));apply(next);
-      if (next.status === 'finished') return;
+      if(next.status==='active'&&!signal)signal=connectSignals('swiss-'+id,()=>user.getIdToken(),wake);
+      if (next.status === 'finished'){signal?.close();signal=null;return;}
     } catch (error) {
       if (active !== generation) return;
       failures++;message(state?.status==='active'?'پەیوەندی پچڕا · Reconnecting…':error.message);
       if(error.status===404){failures=Infinity;return;}
-    } finally {polling=false;if(active===generation&&state?.status!=='finished'&&failures!==Infinity)timer=setTimeout(refresh,delay());else{window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',visible);}}
+    } finally {polling=false;if(active===generation&&state?.status!=='finished'&&failures!==Infinity){const pending=wakePending;wakePending=false;timer=setTimeout(refresh,pending?0:delay());}else{window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',visible);}}
   }
   refresh();
 });

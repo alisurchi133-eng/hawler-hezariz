@@ -14,3 +14,11 @@ database_id = "292aaa22-acdd-4bb5-82a4-abee4e6268aa"
 
 [triggers]
 crons = ["* * * * *"]
+
+[[durable_objects.bindings]]
+name = "GAME_SIGNALS"
+class_name = "GameSignals"
+
+[[migrations]]
+tag = "realtime-v1"
+new_sqlite_classes = ["GameSignals"]

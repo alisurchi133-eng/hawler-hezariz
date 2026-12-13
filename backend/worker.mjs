@@ -5,7 +5,9 @@ import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
 import {teamApi,advanceTeamScheduled} from "./team-battle.mjs";
 import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
-const VERSION="3.12.2";
+import {roomKey,allowedRoom,notifyRoom} from "./realtime.mjs";
+export {GameSignals} from "./realtime.mjs";
+const VERSION="3.13.0";
 const importedSigningKeys=new WeakMap();
 const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
 const ORIGIN="https://alisurchi133-eng.github.io";
@@ -37,16 +39,25 @@ return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slic
 }
 export default {
 async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB),cleanRatingProof(env.DB)]));},
-async fetch(request,env){
+async fetch(request,env,ctx){
 const url=new URL(request.url),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"Access-Control-Max-Age":"600"}});
 try{
+if(url.pathname.startsWith("/api/realtime/")&&request.method==="GET"){
+ if(request.headers.get("Origin")!==ORIGIN||request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!env.GAME_SIGNALS)return json({error:"Realtime unavailable"},403);
+ const key=url.pathname.slice("/api/realtime/".length),protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(s=>s.trim());
+ const token=protocols.find(s=>s.startsWith("auth."))?.slice(5);
+ if(!roomKey(key)||!protocols.includes("shaband.v1")||!token||token.length>8192)return json({error:"Invalid connection"},400);
+ let user;try{user=await verifyToken(new Request(request.url,{headers:{Authorization:"Bearer "+token}}),env)}catch{return json({error:"Authentication failed"},401)}
+ if(!user.verified||!await allowedRoom(env.DB,key,user.uid))return json({error:"Room unavailable"},403);
+ return env.GAME_SIGNALS.get(env.GAME_SIGNALS.idFromName(key)).fetch(new Request("https://signal.internal/connect",{headers:{Upgrade:"websocket","Sec-WebSocket-Protocol":"shaband.v1"}}));
+}
 if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
 const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
 const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
-return json({application:"SHABAND - KRD",version:VERSION,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
 }
 if(url.pathname==="/api/admin/access"&&request.method==="GET"){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
@@ -72,12 +83,14 @@ if(url.pathname.startsWith("/api/team/")&&["GET","POST"].includes(request.method
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
 if(!user.verified)return json({error:"Verified account required"},403);
 const result=await teamApi(request,env.DB,user,url.pathname.slice("/api/team".length));
+if(request.method==="POST"&&result.status===200){const code=url.pathname.match(/^\/api\/team\/rooms\/([A-F0-9]{16})\//)?.[1];if(code)ctx.waitUntil(notifyRoom(env,"team-"+code));}
 return json(result.body,result.status);
 }
 if(url.pathname.startsWith("/api/swiss/live/")&&["GET","POST"].includes(request.method)){
 let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
 if(!user.verified)return json({error:"Verified account required"},403);
 const result=await liveSwiss(request,env.DB,user,url.pathname.slice("/api/swiss/live".length));
+if(request.method==="POST"&&result.status===200){const id=url.pathname.match(/^\/api\/swiss\/live\/games\/(SH[0-9]{6}-[0-9]{1,2}-[0-9]{1,2})\//)?.[1];if(id)ctx.waitUntil(notifyRoom(env,"swiss-"+id));}
 return json(result.body,result.status);
 }
 if(url.pathname==="/api/me/avatar"&&["GET","POST"].includes(request.method)){
