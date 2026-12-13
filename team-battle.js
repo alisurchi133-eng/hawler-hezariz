@@ -8,7 +8,7 @@ try{
 
 const $=id=>document.getElementById(id),base='https://shaband-api.alisurchi133.workers.dev/api/team/rooms';
 let user,state,board,selected=null,promotions=[],flipped=false,stamp=0,generation=0,timer,busy=false,boardKey='',chatKey='';
-let pmQueue=[],pmFrom=null,pmPromotion=false,movePending=null;
+let pmQueue=[],pmFrom=null,pmPromotion=false,movePending=null,previewBoard=null;
 const pmModes=['off','single','multiple'];
 function pmMode(){try{const value=localStorage.getItem('shaband-premove');return pmModes.includes(value)?value:'single'}catch{return 'single'}}
 let pmPreference=pmMode();
@@ -57,10 +57,10 @@ async function api(path='',body){
  }return data;
 }
 const path=(action='')=>'/'+state.code+(action?'/'+action:'');
-function showSetup(){signal?.close();signal=null;signalKey='';document.body.classList.remove('playing');clearPM();movePending=null;promotions=[];renderPromotion();state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
+function showSetup(){signal?.close();signal=null;signalKey='';document.body.classList.remove('playing');clearPM();movePending=null;previewBoard=null;promotions=[];renderPromotion();state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
 function drawDecision(incoming,send){let p=document.getElementById('shDrawDecision');if(!p){p=document.createElement('section');p.id='shDrawDecision';p.style.cssText='position:fixed;z-index:1900;bottom:calc(var(--bar-bottom,20px) + var(--bar-height,60px) + 12px);left:50%;transform:translateX(-50%);width:min(340px,92vw);padding:12px;background:#153126;border:1px solid #b39552;border-radius:15px;color:white;text-align:center';const label=document.createElement('p');label.textContent='داوای یەکسانی';p.append(label);for(const [a,t] of [['acceptDraw','قبوڵکردن'],['rejectDraw','ڕەتکردنەوە']]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>send(a);p.append(b)}document.body.append(p)}p.hidden=!incoming;}
 function render(next){
- if(staleView(next))return;const old=state;state=next;syncSignals();
+ if(staleView(next))return;const old=state;state=next;if(previewBoard&&(!movePending||gameKey(next)!==movePending.key||next.game?.ply!==movePending.ply))previewBoard=null;syncSignals();
  if(gameKey(old)!==gameKey(next)||!gameKey(next)){clearPM();movePending=null;}
  if(state.game?.turn===state.game?.color){pmFrom=null;if(pmPromotion){pmPromotion=false;promotions=[];renderPromotion()}updatePM();}
  if(voiceSession&&(!state.voiceAllowed||(old&&old.myTeam!==state.myTeam)))void stopVoice(false);
@@ -108,8 +108,8 @@ function render(next){
  updateClocks();
 }
 function drawBoard(){
- if(!board||!state?.game)return;const g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
- const root=$('board'),squares=[],kingState=window.shabandBoardStyle?.kingState?.(board);for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=board.get(sq),b=root.children[i]?.dataset.square===sq?root.children[i]:document.createElement('button');b.type='button';const cls=(r+f)%2?'dark':'light';if(b.dataset.square!==sq){b.setAttribute('aria-label',sq);b.dataset.square=sq;}const pieceKey=piece?(window.shabandBoardStyle?.piece(piece.color,piece.type)||piece.color+piece.type):'';if(b._pieceKey!==pieceKey){b._pieceKey=pieceKey;b.replaceChildren();if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}}
+ if(!board||!state?.game)return;const visibleBoard=previewBoard||board,g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
+ const root=$('board'),squares=[],kingState=window.shabandBoardStyle?.kingState?.(visibleBoard);for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=visibleBoard.get(sq),b=root.children[i]?.dataset.square===sq?root.children[i]:document.createElement('button');b.type='button';const cls=(r+f)%2?'dark':'light';if(b.dataset.square!==sq){b.setAttribute('aria-label',sq);b.dataset.square=sq;}const pieceKey=piece?(window.shabandBoardStyle?.piece(piece.color,piece.type)||piece.color+piece.type):'';if(b._pieceKey!==pieceKey){b._pieceKey=pieceKey;b.replaceChildren();if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}}
  const classes=cls+(window.shabandBoardStyle?.kingClass?.(kingState,piece)||'')+(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq)?' premove':'')+(selected===sq?' selected':'')+(targets.some(m=>m.to===sq)?' target':'');if(b.className!==classes)b.className=classes;const disabled=g.status!=='active';if(b.disabled!==disabled)b.disabled=disabled;if(!b.onclick)b.onclick=()=>tap(sq);squares.push(b)}if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);window.shabandBoardStyle?.paintKing?.(root);
 }
 function tap(sq){const g=state?.game;if(!gameKey()||!g||movePending||promotions.length)return;if(g.turn!==g.color){tapPM(sq,g);return;}if(pmQueue.length){clearPM();}const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
@@ -121,6 +121,7 @@ function move(m){void submitMove(m);}
 async function submitMove(m){
  const g=state?.game,k=gameKey();if(!k||!g||g.turn!==g.color||movePending)return false;
  const pending={key:k,ply:g.ply,epoch:generation};movePending=pending;
+ try{const view=new Chess(board.fen());if(view.move({from:m.from,to:m.to,...(m.promotion?{promotion:m.promotion}:{})}))previewBoard=view;}catch{}
  promotions=[];pmPromotion=false;selected=null;renderPromotion();drawBoard();
  const target=path('move'),input={from:m.from,to:m.to,ply:g.ply,round:state.round,...(m.promotion?{promotion:m.promotion}:{})};
  let success=false;
@@ -131,7 +132,7 @@ async function submitMove(m){
   });
   return success;
  }finally{
-  if(movePending===pending){movePending=null;if(!success)clearPM();drawBoard();drainPM();}
+  if(movePending===pending){movePending=null;previewBoard=null;if(!success)clearPM();drawBoard();drainPM();}
  }
 }
 function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(0,state.serverNow-g.turn_started_at+performance.now()-stamp);

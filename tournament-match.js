@@ -6,7 +6,7 @@ const path = '/games/' + encodeURIComponent(id);
 window.shabandBoardStyle?.add($('matchMenu'));
 const names = { w: 'سپی', b: 'ڕەش' };
 const glyphs = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
-let state, syncedAt, board, selected, promotion, flipped, busy, timer;
+let state, syncedAt, board, selected, promotion, flipped, busy, timer, previewBoard=null;
 let generation = 0,signal=null;
 window.addEventListener('pagehide',()=>signal?.close());
 let moveError = '';
@@ -47,14 +47,15 @@ function renderClocks() {
 setInterval(renderClocks, 200);
 
 function renderBoard() {
+  const visibleBoard=previewBoard||board;
   const targets = selected ? board.moves({ square: selected, verbose: true }) : [];
-  const root = $('board'), squares = [], kingState=window.shabandBoardStyle?.kingState?.(board);
+  const root = $('board'), squares = [], kingState=window.shabandBoardStyle?.kingState?.(visibleBoard);
   for (let i = 0; i < 64; i++) {
     const index = flipped ? 63 - i : i;
     const row = Math.floor(index / 8);
     const file = index % 8;
     const square = 'abcdefgh'[file] + (8 - row);
-    const piece = board.get(square);
+    const piece = visibleBoard.get(square);
     const button = root.children[i]?.dataset.square===square?root.children[i]:document.createElement('button');
     const baseClass = (row + file) % 2 ? 'dark' : 'light';
     button.type = 'button';
@@ -151,6 +152,7 @@ function apply(next) {
   }
   if (!state || next.ply !== state.ply || next.status !== state.status) {
     selected = promotion = null;
+    previewBoard=null;
     board = new Chess(next.fen);
     renderPromotion();
   }
@@ -171,6 +173,7 @@ async function submit(action, input = {}) {
   if (busy || state.status !== 'active') return;
   const active = generation;
   busy = true;
+  if(action==='move'){try{const view=new Chess(board.fen());if(view.move({from:input.from,to:input.to,...(input.promotion?{promotion:input.promotion}:{})}))previewBoard=view;}catch{}}
   promotion = selected = null;
   renderPromotion();
   renderBoard();
@@ -187,6 +190,7 @@ async function submit(action, input = {}) {
   } finally {
     if (active === generation) {
       busy = false;
+      previewBoard=null;
       renderBoard();
       runPM();
       renderStatus();
@@ -202,6 +206,7 @@ watchUser(user => {
   const active = ++generation;
   signal?.close();signal=null;clearTimeout(timer);
   state = null;
+  previewBoard=null;
   moveError = '';
   clearPM();
   busy = false;
