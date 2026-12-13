@@ -96,7 +96,7 @@ function renderBoard() {
     };
     squares.push(button);
   }
-  if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);
+  if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);window.shabandBoardStyle?.paintKing?.(root);
 }
 
 function renderPromotion() {
