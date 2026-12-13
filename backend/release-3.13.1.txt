@@ -1,0 +1,2 @@
+SHABAND 3.13.1
+V480 release requested; tests, dry-run and isolated local load gate must pass before deploying production. No Firebase rules change.
