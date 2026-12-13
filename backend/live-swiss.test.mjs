@@ -159,7 +159,11 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   const round1Game = '/games/' + round1Views.find(v => v.assignment?.id).assignment.id;
   const match1 = await request(firstPlayer, round1Game);
   await request(match1.white.uid, round1Game + '/draw', {});
-  assert.equal((await request(match1.black.uid, round1Game + '/draw', {})).result, '1/2-1/2');
+  assert.equal((await request(match1.white.uid, round1Game + '/acceptDraw', {})).status, 'active', 'sender cannot accept own offer');
+  assert.equal((await request(match1.black.uid, round1Game + '/draw', {})).status, 'active', 'second offer is not consent');
+  assert.equal((await request(match1.black.uid, round1Game + '/rejectDraw', {})).drawOffer, null);
+  await request(match1.white.uid, round1Game + '/draw', {});
+  assert.equal((await request(match1.black.uid, round1Game + '/acceptDraw', {})).result, '1/2-1/2');
   const rest = await request('Alice', multi);
   assert.equal(rest.phase, 'rest');
   assert.ok(rest.readyAt > rest.serverNow);

@@ -196,7 +196,7 @@ async function submit(action, input = {}) {
 }
 
 $('flip').onclick = () => { flipped = !flipped; renderBoard(); renderClocks(); };
-$('draw').onclick = () => submit('draw');
+$('draw').onclick = () => submit(state?.drawOffer&&state.drawOffer!==state.color?'acceptDraw':'draw');
 $('resign').onclick = () => { if (confirm('واز دەهێنیت؟')) submit('resign'); };
 watchUser(user => {
   const active = ++generation;
