@@ -81,7 +81,7 @@ export async function teamApi(request,db,user,path){
    const code=Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
    const room={code,host:user.uid,size:input.size,time:input.time,rounds:input.rounds,round:0,phase:'lobby',created:now,nextAt:null,members:[{uid:user.uid,name:cleanName(user.name),team:input.team,lastSeen:now}],games:[],results:[],chat:[]};
    const r=await db.prepare("INSERT INTO team_rooms(code,phase,due_at,data) VALUES(?,'lobby',?,?) ON CONFLICT(code) DO NOTHING").bind(code,now+86400000,JSON.stringify(room)).run();
-   if(r.meta.changes)return ok(teamView(room,user.uid,now));
+   if(r.meta.changes)return ok({...teamView(room,user.uid,now),revision:0});
   }return err('Room allocation failed',503);
  }
  if(!codePattern.test(code||''))return err('Room unavailable',404);
@@ -159,7 +159,7 @@ export async function teamApi(request,db,user,path){
    if(out.error)return err(out.error,out.status||400);
    room.games[room.games.indexOf(g)]=out.match;me.lastSeen=now;advanceTeam(room,now);changed=true;
   }else if(!(method==='POST'&&action==='join'))return err('Not found',404);
-  if(!changed||await save(db,entry))return ok(teamView(room,user.uid,now));
+  if(!changed||await save(db,entry))return ok({...teamView(room,user.uid,now),revision:entry.revision+(changed?1:0)});
  }
  return err('Room busy, retry',409);
 }

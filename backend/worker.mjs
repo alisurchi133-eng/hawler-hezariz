@@ -7,7 +7,7 @@ import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
 import {roomKey,allowedRoom,notifyRoom} from "./realtime.mjs";
 export {GameSignals} from "./realtime.mjs";
-const VERSION="3.13.1";
+const VERSION="3.14.0";
 async function signalAfterCommit(env,ctx,key){if(!env.GAME_SIGNALS||!key)return;const task=notifyRoom(env,key);if(typeof ctx?.waitUntil==="function")ctx.waitUntil(task);else await task;}
 const importedSigningKeys=new WeakMap();
 const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
@@ -36,7 +36,7 @@ const keys=await signingKeys(),jwk=keys.find(k=>k.kid===header.kid);if(!jwk)thro
 let key=importedSigningKeys.get(jwk);if(!key){key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);importedSigningKeys.set(jwk,key);}
 if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
 if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
-return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===OWNER_UID&&payload.email_verified===true,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
+return {uid:payload.sub,expires:payload.exp*1000,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===OWNER_UID&&payload.email_verified===true,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
 }
 export default {
 async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB),cleanRatingProof(env.DB)]));},
@@ -49,16 +49,17 @@ if(url.pathname.startsWith("/api/realtime/")&&request.method==="GET"){
  if(request.headers.get("Origin")!==ORIGIN||request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!env.GAME_SIGNALS)return json({error:"Realtime unavailable"},403);
  const key=url.pathname.slice("/api/realtime/".length),protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(s=>s.trim());
  const token=protocols.find(s=>s.startsWith("auth."))?.slice(5);
- if(!roomKey(key)||!protocols.includes("shaband.v1")||!token||token.length>8192)return json({error:"Invalid connection"},400);
+ const protocol=protocols.includes("shaband.v2")?"shaband.v2":"shaband.v1";
+ if(!roomKey(key)||!protocols.includes(protocol)||!token||token.length>8192)return json({error:"Invalid connection"},400);
  let user;try{user=await verifyToken(new Request(request.url,{headers:{Authorization:"Bearer "+token}}),env)}catch{return json({error:"Authentication failed"},401)}
  if(!user.verified||!await allowedRoom(env.DB,key,user.uid))return json({error:"Room unavailable"},403);
- return env.GAME_SIGNALS.get(env.GAME_SIGNALS.idFromName(key)).fetch(new Request("https://signal.internal/connect",{headers:{Upgrade:"websocket","Sec-WebSocket-Protocol":"shaband.v1"}}));
+ return env.GAME_SIGNALS.get(env.GAME_SIGNALS.idFromName(key)).fetch(new Request("https://signal.internal/connect",{headers:{Upgrade:"websocket","Sec-WebSocket-Protocol":protocol,"X-Game-Key":key,"X-Game-User":user.uid,"X-Game-Expires":String(user.expires)}}));
 }
 if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
 const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
 const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
-return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
 }
 if(url.pathname==="/api/admin/access"&&request.method==="GET"){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
