@@ -1,4 +1,4 @@
-import {connectSignals} from './realtime-v478.js';
+import {connectSignals} from './realtime-v484.js';
 import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=375';
 
 const id = new URLSearchParams(location.search).get('match');
@@ -177,7 +177,7 @@ async function submit(action, input = {}) {
   renderStatus();
   let failure;
   try {
-    const next = await swiss(path + '/' + action, input);
+    const next = await (signal?.canCommand()?signal.command(action,input):swiss(path + '/' + action, input));
     moveError = '';
     if (active === generation) apply(next);
   } catch (error) {
@@ -220,7 +220,7 @@ watchUser(user => {
       const next = await swiss(path);
       if (active !== generation) return;
       if(busy)return;failures=0;document.body.dataset.syncRtt=String(Math.round(performance.now()-started));apply(next);
-      if(next.status==='active'&&!signal)signal=connectSignals('swiss-'+id,()=>user.getIdToken(),wake);
+      if(next.status==='active'&&!signal)signal=connectSignals('swiss-'+id,()=>user.getIdToken(),wake,next=>{if(active!==generation)return;if(busy){wakePending=true;return;}apply(next);if(state?.status==='finished'){signal?.close();signal=null;clearTimeout(timer);}});
       if (next.status === 'finished'){signal?.close();signal=null;return;}
     } catch (error) {
       if (active !== generation) return;

@@ -1,4 +1,4 @@
-import {connectSignals} from './realtime-v478.js';
+import {connectSignals} from './realtime-v484.js';
 let auth;
 try{
  if(window.parent===window||window.parent.location.origin!==location.origin||!window.parent.__shabandAuthReady)throw Error('Profile session unavailable');
@@ -60,7 +60,7 @@ const path=(action='')=>'/'+state.code+(action?'/'+action:'');
 function showSetup(){signal?.close();signal=null;signalKey='';document.body.classList.remove('playing');clearPM();movePending=null;promotions=[];renderPromotion();state=null;board=null;selected=null;boardKey='';$('room').hidden=true;$('setup').hidden=false;}
 function drawDecision(incoming,send){let p=document.getElementById('shDrawDecision');if(!p){p=document.createElement('section');p.id='shDrawDecision';p.style.cssText='position:fixed;z-index:1900;bottom:calc(var(--bar-bottom,20px) + var(--bar-height,60px) + 12px);left:50%;transform:translateX(-50%);width:min(340px,92vw);padding:12px;background:#153126;border:1px solid #b39552;border-radius:15px;color:white;text-align:center';const label=document.createElement('p');label.textContent='داوای یەکسانی';p.append(label);for(const [a,t] of [['acceptDraw','قبوڵکردن'],['rejectDraw','ڕەتکردنەوە']]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>send(a);p.append(b)}document.body.append(p)}p.hidden=!incoming;}
 function render(next){
- const old=state;state=next;syncSignals();
+ if(staleView(next))return;const old=state;state=next;syncSignals();
  if(gameKey(old)!==gameKey(next)||!gameKey(next)){clearPM();movePending=null;}
  if(state.game?.turn===state.game?.color){pmFrom=null;if(pmPromotion){pmPromotion=false;promotions=[];renderPromotion()}updatePM();}
  if(voiceSession&&(!state.voiceAllowed||(old&&old.myTeam!==state.myTeam)))void stopVoice(false);
@@ -127,7 +127,7 @@ async function submitMove(m){
  try{
   success=await transact(()=>{
    if(gameKey()!==pending.key||state.game.ply!==pending.ply||state.game.turn!==state.game.color||!legalPM(m))throw Error('جووڵەکە چیتر یاسایی نییە');
-   return api(target,input);
+   return gameTransport(target,input,'move');
   });
   return success;
  }finally{
@@ -140,16 +140,19 @@ function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(
 }
 setInterval(updateClocks,200);
 let stateQueue=Promise.resolve(),writeVersion=0,pollTask=null,pollFailures=0,signal=null,signalKey='',wakePending=false;
-function syncSignals(){const key=state?.phase==='playing'&&state?.game?.status==='active'?'team-'+state.code:'';if(key===signalKey)return;signal?.close();signal=null;signalKey=key;if(key)signal=connectSignals(key,()=>user.getIdToken(),wakePoll);}
+function staleView(next){return !!(state&&next?.code===state.code&&Number.isFinite(next.revision)&&Number.isFinite(state.revision)&&(next.revision<state.revision||(next.revision===state.revision&&next.serverNow<state.serverNow)));}
+function receiveTurbo(next){if(!state||next?.code!==state.code||next.me!==user?.uid||staleView(next))return;if(busy){wakePending=true;return;}const arena=location.pathname.endsWith('/team-game.html'),playing=next.phase==='playing'&&next.game?.status==='active';if(arena!==playing){location.replace((playing?'team-game.html':'team-battle.html')+'?embedded=1&room='+encodeURIComponent(next.code));return;}render(next);message('');drainPM();}
+function gameTransport(target,input,action){return signal?.canCommand()&&['move','draw','acceptDraw','rejectDraw','resign'].includes(action)?signal.command(action,input):api(target,input);}
+function syncSignals(){const key=state?.phase==='playing'&&state?.game?.status==='active'?'team-'+state.code:'';if(key===signalKey)return;signal?.close();signal=null;signalKey=key;if(key)signal=connectSignals(key,()=>user.getIdToken(),wakePoll,receiveTurbo);}
 window.addEventListener('pagehide',()=>signal?.close());
 function pollDelay(){if(pollFailures)return Math.min(10000,1000*2**Math.min(4,pollFailures));if(document.hidden)return 3500;if(signal?.alive())return 2200;const g=state?.game;return g?.status==='active'?(g.turn===g.color?1600:650):1800;}
 function schedulePoll(epoch,delay=pollDelay()){if(epoch!==generation)return;clearTimeout(timer);timer=setTimeout(()=>refresh(epoch),delay)}
 function wakePoll(){if(!user||!state)return;if(pollTask||busy){wakePending=true;return;}wakePending=false;schedulePoll(generation,0)}
 window.addEventListener('online',wakePoll);document.addEventListener('visibilitychange',()=>{if(!document.hidden)wakePoll()});
 function transact(fn){const epoch=generation;const task=stateQueue.then(()=>epoch===generation?runTransaction(fn,epoch):false);stateQueue=task.catch(()=>false);return task;}
-async function runTransaction(fn,epoch){writeVersion++;busy=true;try{const next=await fn();if(epoch!==generation)return false;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}try{sessionStorage.setItem(key(),next.code)}catch{}const arena=location.pathname.endsWith('/team-game.html'),playing=next.phase==='playing'&&next.game?.status==='active';if(arena!==playing){location.replace((playing?'team-game.html':'team-battle.html')+'?embedded=1&room='+encodeURIComponent(next.code));return true}render(next);message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation){busy=false;queueMicrotask(drainPM);if(state&&!pollTask){const pending=wakePending;wakePending=false;schedulePoll(epoch,pending?0:150)}}}}
-async function act(action,input={}){if(!state)return false;const target=path(action);return transact(()=>api(target,input))}
-async function refresh(epoch){if(epoch!==generation||pollTask)return;const task={epoch,version:writeVersion,room:state?.code};pollTask=task;try{if(!task.room||busy)return;const started=performance.now(),next=await api('/'+task.room);if(epoch!==generation||task.version!==writeVersion||busy||state?.code!==task.room)return;document.body.dataset.syncRtt=String(Math.round(performance.now()-started));pollFailures=0;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();return;}const arena=location.pathname.endsWith('/team-game.html'),playing=next.phase==='playing'&&next.game?.status==='active';if(arena!==playing){location.replace((playing?'team-game.html':'team-battle.html')+'?embedded=1&room='+encodeURIComponent(next.code));return;}render(next);message('');drainPM();}catch(e){if(epoch===generation&&task.version===writeVersion){pollFailures++;message(e.message)}}finally{if(pollTask===task){pollTask=null;if(epoch===generation){const pending=wakePending;wakePending=false;schedulePoll(epoch,pending?0:pollDelay())}}}}
+async function runTransaction(fn,epoch){writeVersion++;busy=true;try{const next=await fn();if(epoch!==generation)return false;if(staleView(next))return true;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();message('');return true}try{sessionStorage.setItem(key(),next.code)}catch{}const arena=location.pathname.endsWith('/team-game.html'),playing=next.phase==='playing'&&next.game?.status==='active';if(arena!==playing){location.replace((playing?'team-game.html':'team-battle.html')+'?embedded=1&room='+encodeURIComponent(next.code));return true}render(next);message('');return true}catch(e){if(epoch===generation)message(e.message);return false}finally{if(epoch===generation){busy=false;queueMicrotask(drainPM);if(state&&!pollTask){const pending=wakePending;wakePending=false;schedulePoll(epoch,pending?0:150)}}}}
+async function act(action,input={}){if(!state)return false;const target=path(action);return transact(()=>gameTransport(target,input,action))}
+async function refresh(epoch){if(epoch!==generation||pollTask)return;const task={epoch,version:writeVersion,room:state?.code};pollTask=task;try{if(!task.room||busy)return;const started=performance.now(),next=await api('/'+task.room);if(epoch!==generation||task.version!==writeVersion||busy||state?.code!==task.room||staleView(next))return;document.body.dataset.syncRtt=String(Math.round(performance.now()-started));pollFailures=0;if(next.left){stopVoice(false);try{sessionStorage.removeItem(key())}catch{}showSetup();return;}const arena=location.pathname.endsWith('/team-game.html'),playing=next.phase==='playing'&&next.game?.status==='active';if(arena!==playing){location.replace((playing?'team-game.html':'team-battle.html')+'?embedded=1&room='+encodeURIComponent(next.code));return;}render(next);message('');drainPM();}catch(e){if(epoch===generation&&task.version===writeVersion){pollFailures++;message(e.message)}}finally{if(pollTask===task){pollTask=null;if(epoch===generation){const pending=wakePending;wakePending=false;schedulePoll(epoch,pending?0:pollDelay())}}}}
 $('create').onclick=()=>transact(()=>api('',{size:+$('size').value,rounds:+$('rounds').value,time:$('time').value,team:$('createTeam').value}));
 $('join').onclick=()=>{const c=$('codeInput').value.trim().toUpperCase();if(!/^[A-F0-9]{16}$/.test(c))return message('کۆد هەڵەیە');transact(()=>api('/'+c+'/join',{team:$('joinTeam').value}))};
 $('chooseA').onclick=()=>act('team',{team:'A'});$('chooseB').onclick=()=>act('team',{team:'B'});
