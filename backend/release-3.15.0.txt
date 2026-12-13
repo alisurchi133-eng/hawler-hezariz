@@ -1,0 +1,2 @@
+SHABAND Turbo v3 / 3.15.0
+V488: state deltas with backward-compatible v1/v2, D1 authority, and test-gated release. Clock changes are display-only.

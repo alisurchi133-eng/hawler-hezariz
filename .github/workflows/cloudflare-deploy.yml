@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'backend/release-3.14.0.txt'
+      - 'backend/release-3.15.0.txt'
 permissions:
   contents: read
 concurrency:
@@ -49,4 +49,4 @@ jobs:
           npx wrangler deploy --keep-vars
       - name: Check health
         run: |
-          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.14.0" and .realtime == true and .turbo == true and .databaseConnected and .tablesReady and .swissTablesReady and .fibPayments == "disabled" and .fibPayout == "disabled"'
+          curl --retry 5 --retry-delay 3 -fsS https://shaband-api.alisurchi133.workers.dev/health | jq -e '.version == "3.15.0" and .realtime == true and .turbo == true and .delta == true and .databaseConnected and .tablesReady and .swissTablesReady and .fibPayments == "disabled" and .fibPayout == "disabled"'

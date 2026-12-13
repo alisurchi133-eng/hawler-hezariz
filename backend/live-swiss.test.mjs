@@ -4,6 +4,7 @@ import test from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import worker from './worker.mjs';
 import {GameSignals} from './realtime.mjs';
+import {decodeState} from './state-delta.mjs';
 function socketFor(uid,key){return {attachment:{uid,key,protocol:'shaband.v2',expires:Date.now()+300000,lastCommand:0},messages:[],deserializeAttachment(){return this.attachment},serializeAttachment(a){this.attachment=a},send(s){this.messages.push(JSON.parse(s))},close(){}}}
 
 
@@ -117,6 +118,7 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   assert.equal(observed.turn, 'b');
   assert.ok(observed.whiteTimeMs > 180000);
   const nativeKey='swiss-'+first.id,wsWhite=socketFor(white,nativeKey),wsBlack=socketFor(black,nativeKey);
+  wsWhite.attachment.protocol=wsBlack.attachment.protocol='shaband.v3';
   const native=new GameSignals({getWebSockets:()=>[wsWhite,wsBlack]},env);
   const command=JSON.stringify({type:'command',id:1,action:'move',input:{from:'e7',to:'e5',ply:1}});
   await native.webSocketMessage(wsBlack,command);
@@ -128,6 +130,8 @@ test('Worker and D1 run authenticated Swiss matches to completion', async t => {
   await native.webSocketMessage(wsBlack,command);
   assert.equal(wsBlack.messages.at(-1).status,409);
   assert.equal((await request(white,game)).ply,2);
+  await native.broadcast();
+  for(const socket of [wsWhite,wsBlack]){const packets=socket.messages.filter(x=>x.status===200||x.type==='state');const base=decodeState(null,packets[0]);const next=decodeState(base,packets[1]);assert.equal(next.state.ply,2);assert.equal(next.state.color,socket.attachment.uid===white?'w':'b');}
   await request(white, game + '/move', { from: 'g2', to: 'g4', ply: 2 });
   const mate = await request(black, game + '/move', { from: 'd8', to: 'h4', ply: 3 });
   assert.equal(mate.reason, 'checkmate');
