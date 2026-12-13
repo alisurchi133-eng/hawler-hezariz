@@ -1,0 +1,6 @@
+// Run only against an isolated local Wrangler dev instance; no production load.
+import {performance} from 'node:perf_hooks';
+const u=new URL(process.env.SHABAND_TEST_URL||'http://127.0.0.1:8787/health');
+if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.pathname!=='/health')throw Error('Local /health only');
+const concurrency=Math.min(20,Math.max(1,Number(process.argv[2])||10)),total=Math.min(500,Math.max(1,Number(process.argv[3])||100));let next=0,errors=0;const values=[],started=performance.now();
+await Promise.all(Array.from({length:concurrency},async()=>{while(next++<total){const t=performance.now();try{const r=await fetch(u,{signal:AbortSignal.timeout(10000)});await r.arrayBuffer();if(!r.ok)throw Error('HTTP '+r.status);values.push(performance.now()-t)}catch{errors++}}}));values.sort((a,b)=>a-b);const p=q=>values.length?Math.round(values[Math.ceil(values.length*q)-1]):null;console.log(JSON.stringify({total,concurrency,success:values.length,errors,p50Ms:p(.5),p95Ms:p(.95),p99Ms:p(.99),requestsPerSec:Math.round(total*1000/(performance.now()-started))},null,2));if(errors)process.exitCode=1;
