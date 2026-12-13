@@ -14,7 +14,9 @@ let pmPreference=pmMode();
 function gameKey(s=state){const g=s?.game;return s?.phase==='playing'&&g?.status==='active'?[s.code,s.round,g.white_uid,g.black_uid,g.color].join(':'):null}
 function clearPM(){pmQueue=[];pmFrom=null;if(pmPromotion){promotions=[];pmPromotion=false;renderPromotion()}updatePM()}
 function updatePM(){const el=$('pmCount');el.textContent=pmQueue.length?'Pre-move: '+pmQueue.length+' / '+(pmPreference==='multiple'?5:1):'';$('pmCancel').disabled=!pmQueue.length&&!pmFrom&&!pmPromotion;}
-function projectedPieces(g){const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const sq=f+n,p=board.get(sq);if(p?.color===g.color)own[sq]=p;}for(const m of pmQueue){if(own[m.from]){own[m.to]={...own[m.from],type:m.promotion||own[m.from].type};delete own[m.from];}}return own;}
+function shProjectPM(board,color,queue){const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const sq=f+n,p=board.get(sq);if(p?.color===color)own[sq]={...p};}for(const m of queue){const p=own[m.from];if(!p||own[m.to])continue;delete own[m.from];own[m.to]={...p,type:p.type==='p'&&m.promotion?m.promotion:p.type};if(p.type==='k'&&m.from==='e'+(color==='w'?'1':'8')&&['c','g'].includes(m.to[0])&&m.to[1]===m.from[1]){const r=m.from[1],from=(m.to[0]==='g'?'h':'a')+r,to=(m.to[0]==='g'?'f':'d')+r;if(own[from]?.type==='r'&&!own[to]){own[to]=own[from];delete own[from];}}}return own;}
+function shLegalPM(board,m){return board.moves({square:m.from,verbose:true}).find(x=>x.to===m.to&&(!x.promotion||x.promotion===(m.promotion||'q')));}
+function projectedPieces(g){return shProjectPM(board,g.color,pmPreference==='single'?[]:pmQueue);}
 function queuePM(m){if(pmPreference==='off')return;if(pmPreference==='single')pmQueue=[];if(pmQueue.length<(pmPreference==='multiple'?5:1))pmQueue.push(m);pmFrom=null;pmPromotion=false;promotions=[];renderPromotion();updatePM();drawBoard();}
 function tapPM(sq,g){
  if(pmPreference==='off')return;
@@ -30,7 +32,7 @@ function tapPM(sq,g){
  if(own[pmFrom]?.type==='p'&&sq[1]===(g.color==='w'?'8':'1')){pmPromotion=true;promotions=['q','r','b','n'].map(promotion=>({...m,promotion}));renderPromotion();updatePM();return;}
  queuePM(m);
 }
-function legalPM(m){return board.moves({square:m.from,verbose:true}).find(x=>x.to===m.to&&(!x.promotion||x.promotion===m.promotion));}
+function legalPM(m){return shLegalPM(board,m);}
 function drainPM(){
  const g=state?.game;if(!gameKey()||!g||g.turn!==g.color||busy||movePending||!board||!pmQueue.length)return;
  if(pmPreference==='off'){clearPM();drawBoard();return;}

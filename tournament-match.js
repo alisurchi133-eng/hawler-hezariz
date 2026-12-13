@@ -12,6 +12,8 @@ let queued = [], pmFrom = null;
 const pmMode = $('pmMode');
 try { pmMode.value = localStorage.getItem('shaband-premove') || 'single'; } catch {}
 if (!pmMode.value) pmMode.value = 'single';
+function shProjectPM(board,color,queue){const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const sq=f+n,p=board.get(sq);if(p?.color===color)own[sq]={...p};}for(const m of queue){const p=own[m.from];if(!p||own[m.to])continue;delete own[m.from];own[m.to]={...p,type:p.type==='p'&&m.promotion?m.promotion:p.type};if(p.type==='k'&&m.from==='e'+(color==='w'?'1':'8')&&['c','g'].includes(m.to[0])&&m.to[1]===m.from[1]){const r=m.from[1],from=(m.to[0]==='g'?'h':'a')+r,to=(m.to[0]==='g'?'f':'d')+r;if(own[from]?.type==='r'&&!own[to]){own[to]=own[from];delete own[from];}}}return own;}
+function shLegalPM(board,m){return board.moves({square:m.from,verbose:true}).find(x=>x.to===m.to&&(!x.promotion||x.promotion===(m.promotion||'q')));}
 function clearPM(){ queued = []; pmFrom = null; }
 pmMode.onchange = () => { try { localStorage.setItem('shaband-premove',pmMode.value); } catch {} clearPM(); if(state) renderBoard(); };
 $('pmClear').onclick = () => { clearPM(); if(state) renderBoard(); };
@@ -19,7 +21,7 @@ function runPM(){
   if(!queued.length || !canPlay()) return;
   if(pmMode.value==='off'){clearPM();return;}
   const move = queued.shift(); pmFrom=null;
-  const legal = board.moves({square:move.from,verbose:true}).find(m=>m.to===move.to && (!m.promotion || m.promotion===move.promotion));
+  const legal = shLegalPM(board,move);
   if(legal) submit('move',{from:legal.from,to:legal.to,...(legal.promotion?{promotion:legal.promotion}:{}),ply:state.ply});
   else {clearPM();renderBoard();}
 }
@@ -70,8 +72,7 @@ function renderBoard() {
     button.onclick = () => {
       if (!canPlay()) {
         if (state.status !== 'active' || busy || promotion || pmMode.value === 'off') return;
-        const own={};for(const f of 'abcdefgh')for(let n=1;n<=8;n++){const q=f+n,p=board.get(q);if(p?.color===state.color)own[q]=p;}
-        for(const m of queued){if(own[m.from]){own[m.to]={...own[m.from],type:m.promotion||own[m.from].type};delete own[m.from];}}
+        const own=shProjectPM(board,state.color,pmMode.value==='single'?[]:queued);
         if(own[square]){if(pmMode.value==='single'&&queued.length){clearPM();if(piece?.color!==state.color){renderBoard();return;}}pmFrom=pmFrom===square?null:square;}
         else if(pmFrom){
           let promote;
