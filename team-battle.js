@@ -68,7 +68,7 @@ function render(next){
  $('roomCode').textContent=state.code;$('roomMode').textContent=state.size+' VS '+state.size+' · '+state.time;$('roundLabel').textContent='خول '+state.round+'/'+state.rounds;
  for(const t of ['A','B']){
   const members=state.members.filter(p=>p.team===t),list=$('list'+t);
-  $('count'+t).textContent=members.length+'/'+state.size;$('score'+t).textContent=state.scores[t];list.replaceChildren();
+  $('count'+t).textContent=members.length+'/'+state.size;$('score'+t).textContent=state.scores[t];const rosterKey=JSON.stringify([state.code,state.phase,state.size,state.me,state.host,state.leaders?.[t],members.map(p=>[p.uid,p.name,p.voice])]);if(list._rosterKey!==rosterKey){list._rosterKey=rosterKey;list.replaceChildren();
   for(const [i,p] of members.entries()){
  const li=document.createElement('li'),name=document.createElement('span');name.textContent=(i+1)+'. '+p.name+(p.uid===state.me?' · تۆ':'')+(p.uid===state.leaders?.[t]?' · 👑 لیدەر':'')+(p.voice?' 🎧':'');li.append(name);
  if(['lobby','rest'].includes(state.phase)){
@@ -81,14 +81,14 @@ function render(next){
  }
  list.append(li);
  }
-  for(let i=members.length;i<state.size;i++){const li=document.createElement('li');li.className='muted';li.textContent='—';list.append(li);}
+  for(let i=members.length;i<state.size;i++){const li=document.createElement('li');li.className='muted';li.textContent='—';list.append(li);}}
   const choose=$('choose'+t);choose.hidden=state.phase!=='lobby';choose.disabled=state.myTeam===t||members.length>=state.size;choose.textContent=state.myTeam===t?'✓ تیم '+t:'هەڵبژاردنی تیم '+t;
  }
  $('inviteFriends').hidden=state.phase!=='lobby'||!state.members.some(p=>p.uid===state.me);$('inviteFriends').disabled=state.members.length>=2*state.size;$('inviteFriends').textContent=state.members.length>=2*state.size?'ژوور پڕە':'👥 بانگهێشتی هاوڕێکانم';$('start').hidden=state.phase!=='lobby'||state.host!==state.me;$('start').disabled=state.members.length!==2*state.size;
  $('leave').hidden=state.phase!=='lobby';
  $('phaseText').textContent=state.phase==='lobby'?'چاوەڕوانی پڕبوونی تیمەکان':state.phase==='rest'?'پشوو بۆ خولی دواتر — '+Math.max(0,Math.ceil((state.nextAt-state.serverNow)/1000))+'s':state.phase==='finished'?(state.winner==='draw'?'🏆 یەکسانی':'🏆 Team '+state.winner+' براوەیە'):'خول '+state.round+' بەردەوامە';
- $('resultPanel').hidden=state.phase==='lobby';$('roundResults').replaceChildren();for(const r of state.results){const el=document.createElement('span');el.textContent='R'+r.round+' · A '+r.A+' : '+r.B+' B';$('roundResults').append(el)}
- $('boardResults').replaceChildren();for(const g of state.boards){const el=document.createElement('div');const w=state.members.find(p=>p.uid===g.white)?.name||'Player',b=state.members.find(p=>p.uid===g.black)?.name||'Player';el.textContent='Board '+g.board+' · '+w+' / '+b+' · '+(g.status==='finished'?resultName(g.result):'بەردەوامە');$('boardResults').append(el)}
+ $('resultPanel').hidden=state.phase==='lobby';const roundKey=JSON.stringify(state.results);if($('roundResults')._key!==roundKey){$('roundResults')._key=roundKey;$('roundResults').replaceChildren();for(const r of state.results){const el=document.createElement('span');el.textContent='R'+r.round+' · A '+r.A+' : '+r.B+' B';$('roundResults').append(el)}}
+ const boardResultsKey=JSON.stringify([state.boards.map(g=>[g.board,g.white,g.black,g.status,g.result]),state.members.map(p=>[p.uid,p.name])]);if($('boardResults')._key!==boardResultsKey){$('boardResults')._key=boardResultsKey;$('boardResults').replaceChildren();for(const g of state.boards){const el=document.createElement('div');const w=state.members.find(p=>p.uid===g.white)?.name||'Player',b=state.members.find(p=>p.uid===g.black)?.name||'Player';el.textContent='Board '+g.board+' · '+w+' / '+b+' · '+(g.status==='finished'?resultName(g.result):'بەردەوامە');$('boardResults').append(el)}}
  const g=state.game;drawDecision(!!(g?.status==='active'&&g.drawOffer&&g.drawOffer!==g.color),a=>act(a,{round:state.round}));$('match').hidden=!g||state.phase!=='playing'||g.status==='finished';
  if(g&&state.phase==='playing'){
   const changed=!old||old.round!==state.round||!old.game||old.game.color!==g.color;
@@ -106,10 +106,8 @@ function render(next){
 }
 function drawBoard(){
  if(!board||!state?.game)return;const g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
- const squares=[];for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=board.get(sq),b=document.createElement('button');b.type='button';b.className=(r+f)%2?'dark':'light';b.setAttribute('aria-label',sq);b.dataset.square=sq;
- if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}
- if(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq))b.classList.add('premove');if(selected===sq)b.classList.add('selected');if(targets.some(m=>m.to===sq))b.classList.add('target');
- b.disabled=g.status!=='active';b.onclick=()=>tap(sq);squares.push(b)}$('board').replaceChildren(...squares);
+ const root=$('board'),squares=[];for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=board.get(sq),b=root.children[i]?.dataset.square===sq?root.children[i]:document.createElement('button');b.type='button';const cls=(r+f)%2?'dark':'light';if(b.dataset.square!==sq){b.setAttribute('aria-label',sq);b.dataset.square=sq;}const pieceKey=piece?(window.shabandBoardStyle?.piece(piece.color,piece.type)||piece.color+piece.type):'';if(b._pieceKey!==pieceKey){b._pieceKey=pieceKey;b.replaceChildren();if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}}
+ const classes=cls+(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq)?' premove':'')+(selected===sq?' selected':'')+(targets.some(m=>m.to===sq)?' target':'');if(b.className!==classes)b.className=classes;const disabled=g.status!=='active';if(b.disabled!==disabled)b.disabled=disabled;if(!b.onclick)b.onclick=()=>tap(sq);squares.push(b)}if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);
 }
 function tap(sq){const g=state?.game;if(!gameKey()||!g||movePending||promotions.length)return;if(g.turn!==g.color){tapPM(sq,g);return;}if(pmQueue.length){clearPM();}const moves=selected?board.moves({square:selected,verbose:true}).filter(m=>m.to===sq):[];
  if(moves.length){if(moves.some(m=>m.promotion)){promotions=moves;renderPromotion();return}move(moves[0]);return}
@@ -134,7 +132,7 @@ async function submitMove(m){
  }
 }
 function updateClocks(){const g=state?.game;if(!g)return;const elapsed=Math.max(0,state.serverNow-g.turn_started_at+performance.now()-stamp);
- for(const [id,c] of [['myClock',g.color],['opponentClock',g.color==='w'?'b':'w']]){const active=g.status==='active'&&g.turn===c;const ms=(c==='w'?g.white_time_ms:g.black_time_ms)-(active?elapsed:0);const n=Math.max(0,Math.ceil(ms/1000));$(id).textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0');$(id).classList.toggle('active',active)}
+ for(const [id,c] of [['myClock',g.color],['opponentClock',g.color==='w'?'b':'w']]){const active=g.status==='active'&&g.turn===c;const ms=(c==='w'?g.white_time_ms:g.black_time_ms)-(active?elapsed:0);const n=Math.max(0,Math.ceil(ms/1000));const el=$(id),label=Math.floor(n/60)+':'+String(n%60).padStart(2,'0');if(el.textContent!==label)el.textContent=label;el.classList.toggle('active',active)}
  if(state.phase==='rest')$('phaseText').textContent='خولی دواتر: '+Math.max(0,Math.ceil((state.nextAt-state.serverNow-performance.now()+stamp)/1000))+' s';
 }
 setInterval(updateClocks,200);

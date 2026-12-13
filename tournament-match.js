@@ -34,41 +34,39 @@ function renderClocks() {
     const player = color === 'w' ? state.white : state.black;
     const remaining = color === 'w' ? state.whiteTimeMs : state.blackTimeMs;
     const elapsed = active ? Math.max(0, state.serverNow - state.turnStartedAt) + performance.now() - syncedAt : 0;
-    $(position + 'Clock').textContent = clock(remaining - elapsed);
+    const clockEl=$(position+'Clock'),label=clock(remaining-elapsed);if(clockEl.textContent!==label)clockEl.textContent=label;
     $(position + 'Clock').classList.toggle('active', active);
-    $(position + 'Name').textContent = player.name + ' (' + player.rating + ')';
-    $(position + 'Color').textContent = names[color] + (state.color === color ? ' · تۆ' : '');
+    const nameEl=$(position+'Name'),nameText=player.name+' ('+player.rating+')';if(nameEl.textContent!==nameText)nameEl.textContent=nameText;
+    const colorEl=$(position+'Color'),colorText=names[color]+(state.color===color?' · تۆ':'');if(colorEl.textContent!==colorText)colorEl.textContent=colorText;
   }
 }
 setInterval(renderClocks, 200);
 
 function renderBoard() {
   const targets = selected ? board.moves({ square: selected, verbose: true }) : [];
-  const squares = [];
+  const root = $('board'), squares = [];
   for (let i = 0; i < 64; i++) {
     const index = flipped ? 63 - i : i;
     const row = Math.floor(index / 8);
     const file = index % 8;
     const square = 'abcdefgh'[file] + (8 - row);
     const piece = board.get(square);
-    const button = document.createElement('button');
-    button.className = (row + file) % 2 ? 'dark' : 'light';
+    const button = root.children[i]?.dataset.square===square?root.children[i]:document.createElement('button');
+    const baseClass = (row + file) % 2 ? 'dark' : 'light';
     button.type = 'button';
-    button.dataset.square = square;
-    button.setAttribute('aria-label', square);
-    if (piece) {
+    if(button.dataset.square!==square){button.dataset.square=square;button.setAttribute('aria-label',square);}
+    const pieceKey=piece?(window.shabandBoardStyle?.piece(piece.color,piece.type)||piece.color+piece.type):'';
+    if(button._pieceKey!==pieceKey){button._pieceKey=pieceKey;button.replaceChildren();if(piece){
       const img = document.createElement('img');
       img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');
       img.alt = piece.color + piece.type;
       img.draggable = false;
       img.onerror = () => { img.remove(); button.textContent = glyphs[piece.type]; if (piece.color === 'w') button.classList.add('white'); };
       button.append(img);
-    }
-    if (square === selected) button.classList.add('selected');
-    const moves = targets.filter(move => move.to === square);
-    if (moves.length) button.classList.add('target');
-    if (pmFrom === square || queued.some(m=>m.from===square||m.to===square)) button.classList.add('pm');
-    button.disabled = state.status !== 'active' || busy || !!promotion;
+    }}
+    const classes=baseClass+(square===selected?' selected':'')+(targets.some(m=>m.to===square)?' target':'')+(pmFrom===square||queued.some(m=>m.from===square||m.to===square)?' pm':'')+(button.classList.contains('white')&&!button.querySelector('img')&&piece?.color==='w'?' white':'');
+    if(button.className!==classes)button.className=classes;
+    const disabled=state.status!=='active'||busy||!!promotion;if(button.disabled!==disabled)button.disabled=disabled;
     button.onclick = () => {
       if (!canPlay()) {
         if (state.status !== 'active' || busy || promotion || pmMode.value === 'off') return;
@@ -97,7 +95,7 @@ function renderBoard() {
     };
     squares.push(button);
   }
-  $('board').replaceChildren(...squares);
+  if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);
 }
 
 function renderPromotion() {
