@@ -1,0 +1,4 @@
+Chess piece artwork: Colin M. L. Burnett, GPL-2.0-or-later.
+Unmodified SVGs from https://github.com/lichess-org/lila/tree/eab0a91b911ee3ff50b29743fe017000c4e68932/public/piece/cburnett
+License attribution: https://github.com/lichess-org/lila/blob/eab0a91b911ee3ff50b29743fe017000c4e68932/COPYING.md
+The SVGs are the source form of the artwork; license text included.
