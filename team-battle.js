@@ -1,4 +1,4 @@
-import {connectSignals} from './realtime-v484.js';
+import {connectSignals} from './realtime-v487.js';
 let auth;
 try{
  if(window.parent===window||window.parent.location.origin!==location.origin||!window.parent.__shabandAuthReady)throw Error('Profile session unavailable');

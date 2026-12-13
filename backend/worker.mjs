@@ -7,7 +7,7 @@ import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
 import {roomKey,allowedRoom,notifyRoom} from "./realtime.mjs";
 export {GameSignals} from "./realtime.mjs";
-const VERSION="3.14.0";
+const VERSION="3.15.0";
 async function signalAfterCommit(env,ctx,key){if(!env.GAME_SIGNALS||!key)return;const task=notifyRoom(env,key);if(typeof ctx?.waitUntil==="function")ctx.waitUntil(task);else await task;}
 const importedSigningKeys=new WeakMap();
 const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
@@ -49,7 +49,7 @@ if(url.pathname.startsWith("/api/realtime/")&&request.method==="GET"){
  if(request.headers.get("Origin")!==ORIGIN||request.headers.get("Upgrade")?.toLowerCase()!=="websocket"||!env.GAME_SIGNALS)return json({error:"Realtime unavailable"},403);
  const key=url.pathname.slice("/api/realtime/".length),protocols=(request.headers.get("Sec-WebSocket-Protocol")||"").split(",").map(s=>s.trim());
  const token=protocols.find(s=>s.startsWith("auth."))?.slice(5);
- const protocol=protocols.includes("shaband.v2")?"shaband.v2":"shaband.v1";
+ const protocol=protocols.includes("shaband.v3")?"shaband.v3":protocols.includes("shaband.v2")?"shaband.v2":"shaband.v1";
  if(!roomKey(key)||!protocols.includes(protocol)||!token||token.length>8192)return json({error:"Invalid connection"},400);
  let user;try{user=await verifyToken(new Request(request.url,{headers:{Authorization:"Bearer "+token}}),env)}catch{return json({error:"Authentication failed"},401)}
  if(!user.verified||!await allowedRoom(env.DB,key,user.uid))return json({error:"Room unavailable"},403);
@@ -59,7 +59,7 @@ if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
 const result=await env.DB.prepare("SELECT 1 AS connected").first();
 const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
 const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
-return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,delta:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
 }
 if(url.pathname==="/api/admin/access"&&request.method==="GET"){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}

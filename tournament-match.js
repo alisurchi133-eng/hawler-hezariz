@@ -1,4 +1,4 @@
-import {connectSignals} from './realtime-v484.js';
+import {connectSignals} from './realtime-v487.js';
 import { $, clock, signInMessage, swiss, watchUser } from './tournament-api.js?v=375';
 
 const id = new URLSearchParams(location.search).get('match');
