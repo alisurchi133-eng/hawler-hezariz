@@ -50,7 +50,9 @@ export function teamView(room,uid,now){
  game:g?{...g,color:g.white_uid===uid?'w':'b',whiteName:names(g.white_uid),blackName:names(g.black_uid)}:null,
  chat:room.chat||[]};
 }
+const schemaReady=new WeakMap();
 async function schema(db){
+ if((schemaReady.get(db)||0)>Date.now())return;
  await db.batch([
  db.prepare("CREATE TABLE IF NOT EXISTS team_rooms(code TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0,phase TEXT NOT NULL,due_at INTEGER,data TEXT NOT NULL)"),
  db.prepare("CREATE INDEX IF NOT EXISTS team_rooms_due ON team_rooms(phase,due_at)"),
@@ -58,6 +60,7 @@ async function schema(db){
  db.prepare("CREATE INDEX IF NOT EXISTS team_signals_recipient ON team_signals(code,recipient,recipient_session,id)"),
  db.prepare("CREATE INDEX IF NOT EXISTS team_signals_created ON team_signals(created)")
  ]);
+ schemaReady.set(db,Date.now()+300000);
 }
 const load=async(db,code)=>{const row=await db.prepare('SELECT revision,data FROM team_rooms WHERE code=?').bind(code).first();return row?{revision:row.revision,room:JSON.parse(row.data)}:null};
 const due=room=>room.phase==='playing'?Math.min(...room.games.filter(g=>g.status==='active').map(deadline)):room.phase==='rest'?room.nextAt:room.phase==='lobby'?room.created+86400000:null;

@@ -46,7 +46,7 @@ setInterval(renderClocks, 200);
 
 function renderBoard() {
   const targets = selected ? board.moves({ square: selected, verbose: true }) : [];
-  const root = $('board'), squares = [];
+  const root = $('board'), squares = [], kingState=window.shabandBoardStyle?.kingState?.(board);
   for (let i = 0; i < 64; i++) {
     const index = flipped ? 63 - i : i;
     const row = Math.floor(index / 8);
@@ -66,7 +66,7 @@ function renderBoard() {
       img.onerror = () => { img.remove(); button.textContent = glyphs[piece.type]; if (piece.color === 'w') button.classList.add('white'); };
       button.append(img);
     }}
-    const classes=baseClass+(square===selected?' selected':'')+(targets.some(m=>m.to===square)?' target':'')+(pmFrom===square||queued.some(m=>m.from===square||m.to===square)?' pm':'')+(button.classList.contains('white')&&!button.querySelector('img')&&piece?.color==='w'?' white':'');
+    const classes=baseClass+(window.shabandBoardStyle?.kingClass?.(kingState,piece)||'')+(square===selected?' selected':'')+(targets.some(m=>m.to===square)?' target':'')+(pmFrom===square||queued.some(m=>m.from===square||m.to===square)?' pm':'')+(button.classList.contains('white')&&!button.querySelector('img')&&piece?.color==='w'?' white':'');
     if(button.className!==classes)button.className=classes;
     const disabled=state.status!=='active'||busy||!!promotion;if(button.disabled!==disabled)button.disabled=disabled;
     button.onclick = () => {

@@ -5,7 +5,8 @@ import {advanceScheduled,liveSwiss} from "./live-swiss.mjs";
 import {teamApi,advanceTeamScheduled} from "./team-battle.mjs";
 import {pushApi,cleanPush} from "./push.mjs";
 import {ratingApi,cleanRatingProof} from "./rating-api.mjs";
-const VERSION="3.12.1";
+const VERSION="3.12.2";
+const importedSigningKeys=new WeakMap();
 const OWNER_UID="kHg2ypHrxcc83bXX0awPMy8b10J3";
 const ORIGIN="https://alisurchi133-eng.github.io";
 function decode64(v){return Uint8Array.from(atob(v.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0))}
@@ -29,7 +30,7 @@ const parts=auth.slice(7).split(".");if(parts.length!==3)throw Error("Invalid to
 const header=decodeJSON(parts[0]),payload=decodeJSON(parts[1]),project=env.FIREBASE_PROJECT_ID,now=Math.floor(Date.now()/1000);
 if(!project||header.alg!=="RS256"||typeof header.kid!=="string"||payload.aud!==project||payload.iss!==`https://securetoken.google.com/${project}`||typeof payload.exp!=="number"||payload.exp<=now||typeof payload.iat!=="number"||payload.iat>now||typeof payload.auth_time!=="number"||payload.auth_time>now||typeof payload.sub!=="string"||!payload.sub||payload.sub.length>128)throw Error("Invalid Firebase token");
 const keys=await signingKeys(),jwk=keys.find(k=>k.kid===header.kid);if(!jwk)throw Error("Unknown signing key");
-const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+let key=importedSigningKeys.get(jwk);if(!key){key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);importedSigningKeys.set(jwk,key);}
 if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode64(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))throw Error("Invalid signature");
 if(!payload.firebase?.sign_in_provider||payload.firebase.sign_in_provider==="anonymous")throw Error("Registered account required");
 return {uid:payload.sub,email:typeof payload.email==='string'?payload.email.slice(0,320):null,isAdmin:payload.sub===OWNER_UID&&payload.email_verified===true,verified:payload.email_verified===true,name:typeof payload.name==="string"?payload.name.trim().slice(0,80)||"Player":"Player"};
@@ -38,8 +39,8 @@ export default {
 async scheduled(_event,env,ctx){ctx.waitUntil(Promise.allSettled([advanceScheduled(env.DB),advanceTeamScheduled(env.DB),cleanPush(env.DB),cleanRatingProof(env.DB)]));},
 async fetch(request,env){
 const url=new URL(request.url),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
-const json=(data,status=200)=>new Response(JSON.stringify(data,null,2),{status,headers});
-if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
+const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
+if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...headers,"Access-Control-Max-Age":"600"}});
 try{
 if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
 const result=await env.DB.prepare("SELECT 1 AS connected").first();
