@@ -35,6 +35,7 @@ function finish(match, result, reason) {
 }
 
 export function expire(match, now=Date.now()) {
+  if(match.status !== "active") return match;
   const w=reconnectDeadline(match,'w'),b=reconnectDeadline(match,'b'),clock=clockDeadline(match);
   if(Math.min(w,b)<clock && Math.min(w,b)<=now){
     const result=w===b?'1/2-1/2':w<b?'0-1':'1-0';
@@ -51,6 +52,7 @@ export function expire(match, now=Date.now()) {
 }
 
 export function play(match, color, action, body, now) {
+  if(match.status !== "active") return {match};
   now = Math.max(now, match.turn_started_at);
   const activeClock = match.turn === 'w' ? 'white_time_ms' : 'black_time_ms';
   if(deadline(match)<=now)return {match:expire(match,now)};

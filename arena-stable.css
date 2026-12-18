@@ -1,0 +1,106 @@
+/* Reserve the same space before and after every move. Use small viewport
+   height so mobile browser chrome does not resize the board during play. */
+html:has(body:is([data-route=game],[data-route=online].sh443-active)){
+ overflow:hidden!important;overscroll-behavior:none;overflow-anchor:none
+}
+body:is([data-route=game],[data-route=online].sh443-active){
+ --screen:100vh;--screen:100svh;
+ --head:max(4px,env(safe-area-inset-top));
+ --foot:max(6px,env(safe-area-inset-bottom));
+ --row:clamp(38px,6svh,54px);
+ --edge:max(env(safe-area-inset-left),env(safe-area-inset-right),0px);
+ --size:min(100vw - 2 * var(--edge),var(--screen) - var(--head) - var(--foot) - 2 * var(--row) - 182px,900px);
+ --start:calc((var(--screen) - var(--size) + var(--head) - var(--foot) + 20px)/2);
+ --bar-bottom:var(--foot)!important;--bar-height:60px!important;
+ --sh443-board:var(--size)!important;
+ height:var(--screen)!important;min-height:0!important;overflow:hidden!important;
+ -webkit-text-size-adjust:100%;
+}
+body:is([data-route=game],[data-route=online].sh443-active) main #shWork{
+ position:static!important;transform:none!important;animation:none!important;
+}
+body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#bd,#playerLine,#opponentLine,#mv,#ask,#friendArenaStatus,#shCheck){
+ position:fixed!important;left:0!important;right:0!important;margin:0 auto!important;
+ width:var(--size)!important;max-width:none!important;min-width:0!important;
+ box-sizing:border-box!important;transition:none!important;animation:none!important
+}
+body:is([data-route=game],[data-route=online].sh443-active) main #shWork>#bd{
+ top:var(--start)!important;height:var(--size)!important;max-height:none!important;
+ --s:calc(var(--size)/8)!important;grid-template-columns:repeat(8,minmax(0,1fr))!important;
+ grid-template-rows:repeat(8,minmax(0,1fr))!important;border:0!important;border-radius:0!important;
+ padding:0!important;box-shadow:0 3px 14px #0003!important;touch-action:none
+}
+body[data-route=game] #shWork #bd .s{width:100%!important;height:100%!important;min-width:0!important;min-height:0!important}
+body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#playerLine,#opponentLine){
+ display:flex!important;height:var(--row)!important;max-height:none!important;
+ min-height:0!important;padding:1px 7px!important;align-items:center!important;
+ gap:8px!important;overflow:hidden
+}
+#shWork #playerLine{top:calc(var(--start) + var(--size))!important}
+#shWork #opponentLine{top:calc(var(--start) - var(--row))!important}
+#shWork .playerline .identity{min-width:0!important;overflow:hidden}
+#shWork .playerline .identity :is(span,strong){display:block!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:17px!important;font-size:14px!important}
+#shWork .playerline .identity strong{font-size:12px!important}
+#shWork .playerline .clockWrap{flex:none!important}
+body main #shWork .playerline .shClock{font:700 19px/24px ui-monospace,monospace!important;direction:ltr;white-space:nowrap;width:96px!important;box-sizing:border-box;padding:4px!important;text-align:center;border-radius:7px!important}
+body main #shWork .playerline .shClock[data-turn=yes]{background:#f8e6bd!important;color:#152920!important}
+body main #shWork .playerline .shClock[data-turn=no]{background:#15221f!important;color:#b9c8c1!important}
+body:is([data-route=game],[data-route=online].sh443-active) main #shWork>#mv{
+ display:flex!important;flex-flow:row nowrap!important;align-items:center;
+ top:calc(var(--start) - var(--row) - 34px)!important;height:32px!important;
+ gap:6px!important;padding:0 8px!important;overflow-x:auto;overflow-y:hidden;
+ background:#0003;direction:ltr;scrollbar-width:none;touch-action:pan-x
+}
+#shWork #mv>*{flex:none;white-space:nowrap;font-size:14px;cursor:default}
+#shWork #mv span{border:0;background:none;padding:3px;color:#ece9db}
+#shWork #mv span:last-child{background:#f4ca65;color:#192b24;font-weight:bold}
+#shWork #mv:empty::before{content:'SHABAND';margin:auto;font:600 12px system-ui;letter-spacing:3px;color:#ccba85}
+body main #shWork :is(#ask,#friendArenaStatus,#shCheck){
+ top:calc(var(--start) + var(--size) + var(--row) + 2px)!important;
+ min-height:0!important;height:20px!important;line-height:20px!important;padding:0!important;
+ border:0!important;background:none!important;box-shadow:none!important;text-align:center;
+ font-size:13px!important;overflow:auto;white-space:nowrap
+}
+body main #shWork #shCheck:not(:empty){top:calc(var(--start) - var(--row) - 55px)!important;color:#ffbc97}
+body[data-route=game] main #shWork>.navrow{position:fixed!important;top:var(--head)!important;right:var(--edge);margin:0!important;z-index:1301}
+body[data-route=game] main #shWork>.navrow>#shMute{display:none!important}
+body[data-route=game] main #shWork>#arenaActions{position:fixed!important;bottom:var(--foot)!important;left:0!important;right:0!important;margin:auto!important;width:min(100%,620px)!important;height:52px!important}
+body:is([data-route=game],[data-route=online].sh443-active) #shaband-audio{top:var(--head)!important;left:calc(var(--edge) + 5px)!important}
+body[data-route=online].sh443-active #challengeInboxButton{bottom:auto!important;top:var(--head)!important;right:calc(var(--edge) + 5px)!important}
+body.sh443-active.sh443-chat #shWork>#onlinePanel[open]{overscroll-behavior:contain;overflow:auto!important}
+body.sh443-active #onlinePanel input{font-size:16px!important}
+@media(max-height:540px) and (orientation:landscape){
+ body:is([data-route=game],[data-route=online].sh443-active){
+ --size:min(100vw - 2 * var(--edge) - 250px,var(--screen) - var(--head) - var(--foot) - 60px);
+ --start:var(--head);--side:calc((100vw - var(--size))/2 - var(--edge) - 6px)
+ }
+ body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#playerLine,#opponentLine,#mv,#ask,#friendArenaStatus,#shCheck){
+ width:var(--side)!important;left:auto!important;right:var(--edge)!important;
+ }
+ body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#playerLine,#opponentLine){
+ flex-direction:column!important;height:78px!important;gap:2px!important;
+ }
+ body main #shWork #opponentLine{top:calc(var(--head) + 56px)!important}
+ body main #shWork #playerLine{top:calc(var(--head) + 140px)!important}
+ body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#mv,#ask,#friendArenaStatus,#shCheck){
+ right:auto!important;left:var(--edge)!important;top:calc(var(--head) + 70px)!important
+ }
+ body:is([data-route=game],[data-route=online].sh443-active) main #shWork>:is(#ask,#friendArenaStatus){top:calc(var(--head) + 120px)!important}
+ body:is([data-route=game],[data-route=online].sh443-active) main #shWork>#shCheck{top:calc(var(--head) + 150px)!important}
+ body[data-route=game] main #shWork>.navrow{flex-wrap:nowrap!important;width:var(--side)!important}
+ body[data-route=game] #shWork #shBack{font-size:12px!important;padding:3px!important}
+}
+@media(max-height:540px) and (orientation:landscape){
+ body.sh443-active[data-route=online] #sh443Bar button{
+ display:flex!important;align-items:center!important;justify-content:center!important;
+ gap:4px!important;height:46px!important;min-height:44px!important
+ }
+ body.sh443-active[data-route=online] #sh443Bar button svg{width:19px!important;height:19px!important}
+ body.sh443-active[data-route=online] #sh443Bar button span{font-size:11px!important;line-height:16px!important}
+}
+@media(orientation:portrait),(min-height:541px){
+ body main #shWork #shCheck:not(:empty){
+ top:calc(var(--start) - var(--row) - 34px)!important;height:32px!important;line-height:32px!important;
+ z-index:1;background:#49221e!important
+ }
+}
