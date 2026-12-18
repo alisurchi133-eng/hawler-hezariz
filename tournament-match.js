@@ -47,6 +47,12 @@ function renderClocks() {
 setInterval(renderClocks, 200);
 
 function renderBoard() {
+  window.installBoardInput?.($('board'),{
+    state:()=>({game:state?.status==='active'&&!busy&&!promotion?board:null,mode:'online',side:state?.color,selected,pmFrom,flip:flipped}),
+    tap:square=>$('board').querySelector('[data-square="'+square+'"]')?.onclick?.(),
+    clear:()=>{clearPM();selected=null;renderBoard()}
+  });
+
   const visibleBoard=previewBoard||board;
   const targets = selected ? board.moves({ square: selected, verbose: true }) : [];
   const root = $('board'), squares = [], kingState=window.shabandBoardStyle?.kingState?.(visibleBoard);

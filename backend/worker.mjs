@@ -56,10 +56,11 @@ if(url.pathname.startsWith("/api/realtime/")&&request.method==="GET"){
  return env.GAME_SIGNALS.get(env.GAME_SIGNALS.idFromName(key)).fetch(new Request("https://signal.internal/connect",{headers:{Upgrade:"websocket","Sec-WebSocket-Protocol":protocol,"X-Game-Key":key,"X-Game-User":user.uid,"X-Game-Expires":String(user.expires)}}));
 }
 if(request.method==="GET"&&["/","/health"].includes(url.pathname)){
-const result=await env.DB.prepare("SELECT 1 AS connected").first();
-const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves') ORDER BY name").all();
-const swiss=await env.DB.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('swiss_events','swiss_games','swiss_moves')").first();
-return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,delta:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:result?.connected===1,tablesReady:tables.results.length===6,tables:tables.results.map(t=>t.name),firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swiss.count===3?"active":"pending",swissPairing:swiss.count===3?"active":"pending",swissTablesReady:swiss.count===3,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+// One D1 round trip, with both table groups read from the same schema snapshot.
+const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('players','tournaments','participants','rounds','matches','moves','swiss_events','swiss_games','swiss_moves') ORDER BY name").all();
+const tables=schema.results.map(t=>t.name).filter(name=>!name.startsWith('swiss_'));
+const swissReady=schema.results.length-tables.length===3;
+return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,delta:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:schema.success===true,tablesReady:tables.length===6,tables,firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swissReady?"active":"pending",swissPairing:swissReady?"active":"pending",swissTablesReady:swissReady,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
 }
 if(url.pathname==="/api/admin/access"&&request.method==="GET"){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}

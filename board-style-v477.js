@@ -18,7 +18,7 @@ document.head.append(css);
   if(!Object.prototype.hasOwnProperty.call(styles,value))return;
   chosen=value;root.style.setProperty('--sh-board-light',styles[value].light);root.style.setProperty('--sh-board-dark',styles[value].dark);
   try{localStorage.setItem(key,value);localStorage.setItem('shaband-board-theme',value==='green'?'green':'original')}catch{}
-  document.querySelectorAll('img[src*="/assets/piece/"]').forEach(img=>{const m=img.getAttribute('src').match(/\/([wb])([PNBRQK])\.svg$/i);if(m)img.src=piece(m[1].toLowerCase(),m[2]);});
+  document.querySelectorAll('img[src*="assets/piece/"],img[src*="assets/piece-v488/"]').forEach(img=>{const m=img.getAttribute('src').match(/\/([wb])([PNBRQK])\.svg$/i);if(m)img.src=piece(m[1].toLowerCase(),m[2]);});
   document.querySelectorAll('[data-sh-board-select]').forEach(s=>s.value=value);
  }
  function add(panel){

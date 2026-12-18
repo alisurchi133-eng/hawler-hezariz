@@ -108,6 +108,11 @@ function render(next){
  updateClocks();
 }
 function drawBoard(){
+ window.installBoardInput?.($('board'),{
+  state:()=>({game:state?.game?.status==='active'&&!movePending&&!promotions.length?board:null,mode:'online',side:state?.game?.color,selected,pmFrom,flip:flipped}),
+  tap,clear:()=>{clearPM();selected=null;drawBoard()}
+ });
+
  if(!board||!state?.game)return;const visibleBoard=previewBoard||board,g=state.game,targets=selected?board.moves({square:selected,verbose:true}):[];
  const root=$('board'),squares=[],kingState=window.shabandBoardStyle?.kingState?.(visibleBoard);for(let i=0;i<64;i++){const n=flipped?63-i:i,f=n%8,r=Math.floor(n/8),sq='abcdefgh'[f]+(8-r),piece=visibleBoard.get(sq),b=root.children[i]?.dataset.square===sq?root.children[i]:document.createElement('button');b.type='button';const cls=(r+f)%2?'dark':'light';if(b.dataset.square!==sq){b.setAttribute('aria-label',sq);b.dataset.square=sq;}const pieceKey=piece?(window.shabandBoardStyle?.piece(piece.color,piece.type)||piece.color+piece.type):'';if(b._pieceKey!==pieceKey){b._pieceKey=pieceKey;b.replaceChildren();if(piece){const img=document.createElement('img');img.src = window.shabandBoardStyle?.piece(piece.color,piece.type) || ('https://lichess1.org/assets/piece/cburnett/' + piece.color + piece.type.toUpperCase() + '.svg');img.alt=piece.color+piece.type;img.draggable=false;img.onerror=()=>{img.remove();b.textContent=({w:{p:'♙',n:'♘',b:'♗',r:'♖',q:'♕',k:'♔'},b:{p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}})[piece.color][piece.type]};b.append(img)}}
  const classes=cls+(window.shabandBoardStyle?.kingClass?.(kingState,piece)||'')+(pmFrom===sq||pmQueue.some(m=>m.from===sq||m.to===sq)?' premove':'')+(selected===sq?' selected':'')+(targets.some(m=>m.to===sq)?' target':'');if(b.className!==classes)b.className=classes;const disabled=g.status!=='active';if(b.disabled!==disabled)b.disabled=disabled;if(!b.onclick)b.onclick=()=>tap(sq);squares.push(b)}if(root.children.length!==64||squares.some((b,i)=>root.children[i]!==b))root.replaceChildren(...squares);window.shabandBoardStyle?.paintKing?.(root);
