@@ -170,8 +170,7 @@ function apply(next) {
   renderClocks();
   runPM();
   if (state.status === 'finished') {
-    const destination = $('next').href;
-    setTimeout(() => { if (state?.status === 'finished') location.replace(destination); }, 2500);
+    window.offerReview($('next'),state.pgn,state.color);
   }
 }
 

@@ -24,3 +24,20 @@ network environment with no usable ICE candidates and checks microphone
 release on failure. TEST_VOICE=1 requires working local WebRTC networking
 and checks inbound audio bytes from synthetic microphones on both peers.
 Neither mode verifies real microphones, mobile permissions or NAT traversal.
+
+V491 also checks the two-finger cancel handler, captured material, returning
+through the online menu, resignation, replay and practice, a fresh 3+2 match
+by mutual agreement, and read-only public spectator updates and cleanup with
+a simulated subscription. The network number measures application request
+round trips, including server processing. It is not ICMP latency.
+
+Deployment notes
+
+- The optional friendActivity node in Firebase_Rules_FULL.json follows the
+  same reader restrictions as friendPresence. Merge it with the active
+  database rules to enable busy/playing labels. No game codes are shared.
+  Older deployments keep the online/offline display.
+- Deploy the Worker with TURN_URLS (comma-separated coturn URIs with ports)
+  and TURN_SECRET (Worker secret matching the coturn shared secret) to enable
+  relay fallback. The browser uses STUN if the endpoint is unavailable.
+  Never put relay credentials or the shared secret in the static site.

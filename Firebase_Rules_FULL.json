@@ -209,6 +209,22 @@
         }
       }
     },
+    "friendActivity": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.uid === $uid || (root.child('friendPairs').child(auth.uid).child($uid).child('status').val() === 'accepted' || root.child('friendPairs').child($uid).child(auth.uid).child('status').val() === 'accepted')) && (auth.uid === $uid || (!root.child('playerBlocks').child(auth.uid).child($uid).exists() && !root.child('playerBlocks').child($uid).child(auth.uid).exists()))",
+        ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['at','mode']) && newData.child('at').isNumber() && newData.child('at').val() <= now && newData.child('at').val() >= now - 10000 && (newData.child('mode').val() === 'playing' || newData.child('mode').val() === 'busy')",
+        "mode": {
+          ".validate": "newData.isString()"
+        },
+        "at": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "friendPresence": {
       "$uid": {
         ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider !== 'anonymous' && (auth.uid === $uid || (root.child('friendPairs').child(auth.uid).child($uid).child('status').val() === 'accepted' || root.child('friendPairs').child($uid).child(auth.uid).child('status').val() === 'accepted')) && (auth.uid === $uid || (!root.child('playerBlocks').child(auth.uid).child($uid).exists() && !root.child('playerBlocks').child($uid).child(auth.uid).exists()))",

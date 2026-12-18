@@ -11,6 +11,17 @@ export function startChallenges(existingAuth,existingDb){
  boot=Promise.resolve().then(install);
  return boot;
 }
+async function resumeCard(u){
+ document.getElementById('resumeGame')?.remove();
+ if(!u||!location.pathname.endsWith('/online.html'))return;
+ const key='shaband-active-room:'+u.uid,code=sessionStorage.getItem(key);
+ if(!/^[a-f0-9]{32}$/.test(code||''))return;
+ const v=(await get(ref(db,'timedRooms/'+code))).val();
+ if(auth.currentUser?.uid!==u.uid||!v?.state.started||v.state.result||![v.white,v.black].includes(u.uid))return;
+ const link=el('a','↻ گەڕانەوە بۆ یاری');link.className='online-card';link.id='resumeGame';
+ link.style.gridColumn='1 / -1';link.href='friend-game.html?invite='+code;
+ document.querySelector('a.online-card')?.parentElement.prepend(link);
+}
 export async function startStandalone(){
  if(boot)return boot;
  const app=getApps().some(x=>x.name==='[DEFAULT]')?getApp():initializeApp(config);
@@ -122,15 +133,18 @@ export async function openChallenge(mode,room,options={}){
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
  const found=await Promise.all(rows.slice(i,i+12).map(async([id,oldName])=>{
   try{const p=await get(ref(db,pair(u.uid,id))),v=p.val();if(v?.status!=='accepted')return null;
-  const [profile,presence]=await Promise.allSettled([get(ref(db,'publicPlayers/'+id)),get(ref(db,'friendPresence/'+id))]);
+  const [profile,presence,activity]=await Promise.allSettled([get(ref(db,'publicPlayers/'+id)),get(ref(db,'friendPresence/'+id)),get(ref(db,'friendActivity/'+id))]);
+  const active=activity.status==='fulfilled'?activity.value.val():null;
+  const playing=active&&online(active.at)?active.mode:null;
+
   const name=profile.status==='fulfilled'?profile.value.val()?.name:null;
   if(auth.currentUser?.uid===u.uid&&links[id]?.status!=='accepted')try{await update(ref(db),{['friendLinks/'+u.uid+'/'+id]:v,['friendLinks/'+id+'/'+u.uid]:v});}catch(err){console.warn('Legacy friend index',err.code);}
-  return {id,name:name||oldName||'هاوڕێ',online:presence.status==='fulfilled'&&online(presence.value.val())};
+  return {id,playing,name:name||oldName||'هاوڕێ',online:presence.status==='fulfilled'&&online(presence.value.val())};
   }catch(err){readErrors++;console.warn('Friend lookup',err.code||err.message);return null}
  }));
  if(e!==activePicker||auth.currentUser?.uid!==u.uid)return;
- for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span',(m.online?'🟢 ':'⚪ ')+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;if(outgoing.some(x=>x.to===m.id&&x.room===room&&now()-x.at<300000&&!receipts.some(r=>matchReceipt(x,r))))throw Error('بانگهێشت پێشتر نێردراوە');
- const target=ref(db,'friendInvites/'+m.id+'/'+u.uid),sentAt=now();await set(target,value);let at=sentAt,exact=false;try{const saved=(await get(target)).val();if(saved?.room===room&&Number.isFinite(saved.at)){at=saved.at;exact=true}}catch{}if(auth.currentUser?.uid===u.uid){outgoing=outgoing.filter(x=>x.to!==m.id);outgoing.push({to:m.id,room,mode,at,exact,name:m.name});saveOutgoing(u.uid);updateBadge();}summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));try{const push=await dispatchPush(u,m.id);summary.textContent=push.sent?'بانگهێشت و Push نێردران ✓':'بانگهێشت نێردرا ✓ · Push: '+(push.limited?'چاوەڕوان بە':push.failed?'ناردن سەرکەوتوو نەبوو':'هیچ ئامێرێکی چالاک نییە');}catch(e){summary.textContent='بانگهێشت نێردرا ✓ · Push: '+e.message;}}));body.append(row)}
+ for(const m of found.filter(Boolean)){count++;const row=el('article');row.append(el('span',(m.playing==='playing'?'♟ لە یارییە · ':m.playing?'سەرقاڵە · ':m.online?'🟢 ':'⚪ ')+m.name),btn('چالێنج',async()=>{if(auth.currentUser?.uid!==u.uid)throw Error('Sign in required');const current=checkRoom();if(current?.members.includes(m.id))throw Error('ئەم هاوڕێیە پێشتر لە ژوورەکەدایە');const value={room,at:serverTimestamp()};if(mode!=='friend')value.mode=mode;if(outgoing.some(x=>x.to===m.id&&x.room===room&&now()-x.at<300000&&!receipts.some(r=>matchReceipt(x,r))))throw Error('بانگهێشت پێشتر نێردراوە');
+ const target=ref(db,'friendInvites/'+m.id+'/'+u.uid),sentAt=now();await set(target,value);let at=sentAt,exact=false;try{const saved=(await get(target)).val();if(saved?.room===room&&Number.isFinite(saved.at)){at=saved.at;exact=true}}catch{}if(auth.currentUser?.uid===u.uid){outgoing=outgoing.filter(x=>x.to!==m.id);outgoing.push({to:m.id,room,mode,at,exact,name:m.name});saveOutgoing(u.uid);updateBadge();}summary.textContent='بانگهێشت بۆ '+m.name+' نێردرا ✓';row.replaceChildren(el('span',m.name+' · بانگهێشت نێردرا ✓'));try{const push=await dispatchPush(u,m.id);summary.textContent=push.sent?'بانگهێشت و Push نێردران ✓':'بانگهێشت نێردرا ✓ · Push: '+(push.limited?'چاوەڕوان بە':push.failed?'ناردن سەرکەوتوو نەبوو':'هیچ ئامێرێکی چالاک نییە');}catch(e){summary.textContent='بانگهێشت نێردرا ✓ · Push: '+e.message;}}));body.append(row);if(targetId===m.id&&options.sendDirect&&!m.playing&&e===activePicker)row.querySelector("button").click()}
  }
  if(e!==activePicker)return;if(!targetId&&!options.legacy)body.append(btn('گەڕان بەدوای هاوڕێ کۆنەکان',()=>openChallenge(mode,room,{...options,legacy:true})));
  if(!count)body.append(el('p','هیچ هاوڕێیەکی قبوڵکراو نەدۆزرایەوە.'));summary.textContent=count+' هاوڕێ · 🟢 Online / ⚪ Offline'+(readErrors?' · '+readErrors+' پشکنین سەرکەوتوو نەبوون':'');
@@ -144,6 +158,7 @@ onAuthStateChanged(auth,u=>{
  if(old?.uid&&old.uid!==u?.uid){void closeDevice(old.uid).catch(console.warn);void unregisterPush(old.uid).catch(console.warn);}else if(!u)void unregisterPush().catch(console.warn);nextRegister=0;
  activePicker++;
  if(dialog.open&&view==='picker')dialog.close();
+ resumeCard(u).catch(()=>{});
  if(!u||u.isAnonymous||!u.emailVerified){updateBadge();if(openOnLoad){openOnLoad=false;showInbox();}return;}
  user=u;outgoing=readOutgoing(u.uid);updateBadge();
  stopReceipts=onValue(ref(db,'challengeReceipts/'+u.uid),snap=>{if(e!==epoch)return;receipts=[];snap.forEach(c=>{const v=c.val();if(v&&['accepted','rejected'].includes(v.status)&&Number.isFinite(v.at)&&Number.isFinite(v.answeredAt))receipts.push({...v,to:c.key})});updateBadge();},err=>{if(e===epoch)console.warn('Challenge response rules',err.code)});

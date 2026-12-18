@@ -17,6 +17,7 @@ window.installBoardInput=function(board,{state,tap,clear}){
  board.style.userSelect='none';
  board.addEventListener('pointerdown',e=>{
   suppress=false;
+  if(e.pointerType==='touch'&&!e.isPrimary&&enabled(state())){reset();clear();suppress=true;e.preventDefault();return}
   if(!e.isPrimary||e.button!==0||drag)return;
   const cell=e.target.closest(selector),source=cell?.querySelector('img'),s=state();
   if(!source||!enabled(s)||s.game.get(square(cell))?.color!==s.side)return;

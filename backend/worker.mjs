@@ -1,3 +1,4 @@
+import {relay} from "./voice.mjs";
 import {pairSwiss,standings} from "./swiss.mjs";
 import {planRound} from "./round-plan.mjs";
 import {initialMatch,matchAccess} from "./match-access.mjs";
@@ -61,6 +62,11 @@ const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = '
 const tables=schema.results.map(t=>t.name).filter(name=>!name.startsWith('swiss_'));
 const swissReady=schema.results.length-tables.length===3;
 return json({application:"SHABAND - KRD",version:VERSION,realtime:!!env.GAME_SIGNALS,turbo:!!env.GAME_SIGNALS,delta:!!env.GAME_SIGNALS,backend:"online",database:"Cloudflare D1",databaseConnected:schema.success===true,tablesReady:tables.length===6,tables,firebaseProject:env.FIREBASE_PROJECT_ID,firebaseAuth:"verification_ready",firebaseAuthTested:false,pushConfigured:!!env.FCM_SERVICE_ACCOUNT,tournamentEngine:swissReady?"active":"pending",swissPairing:swissReady?"active":"pending",swissTablesReady:swissReady,fibPayments:"disabled",fibPayout:"disabled",minimumServiceFeePercent:15,timestamp:new Date().toISOString()});
+}
+if(url.pathname==="/api/voice/ice"&&request.method==="GET"){
+ let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}
+ if(!user.verified)return json({error:"Verified account required"},403);
+ headers["Cache-Control"]="private, no-store";return json({server:await relay(env,user.uid)});
 }
 if(url.pathname==="/api/admin/access"&&request.method==="GET"){
  let user;try{user=await verifyToken(request,env)}catch{return json({error:"Authentication failed"},401)}

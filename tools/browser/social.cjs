@@ -25,8 +25,8 @@ await button(c,'pending','ڕەتکردنەوە');console.log('declined');
 await button(a,'results','زیادکردنی');await button(c,'pending','قبوڵکردن');console.log('accepted');
 await button(a,'friends','چالێنج');await a.waitForURL('**/friend.html?challenge=1');
 await a.selectOption('#onlineTime',{label:'3+2'});await a.click('#inviteFriends');
-await button(a,'challengeDialog','چالێنج');console.log('sent');
-await c.waitForSelector('#invites [data-expires]');await button(c,"invites","ڕەتکردنەوە");await a.waitForFunction(()=>JSON.parse(localStorage.testDB).challengeReceipts?.alpha?.beta?.status==="rejected");console.log("challenge rejected");await button(a,"challengeDialog","داخستن");await a.click("#inviteFriends");await button(a,"challengeDialog","چالێنج");
+await a.waitForFunction(()=>JSON.parse(localStorage.testDB).friendInvites?.beta?.alpha);console.log('sent');
+await c.waitForSelector('#invites [data-expires]');await button(c,"invites","ڕەتکردنەوە");await a.waitForFunction(()=>JSON.parse(localStorage.testDB).challengeReceipts?.alpha?.beta?.status==="rejected");console.log("challenge rejected");await button(a,"challengeDialog","داخستن");await a.click("#inviteFriends");
 await button(c,'invites','قبوڵکردن');
 for(const p of [a,c]){await p.waitForURL(/friend-game\.html/,{waitUntil:'commit'});await p.waitForFunction(()=>typeof onlineState!=='undefined'&&onlineState?.state.started);assert.equal(await p.evaluate(()=>onlineState.base),180000)}
 console.log('joined');
@@ -42,6 +42,9 @@ assert.deepEqual(await measure(a),before);
 for(const [p,from,to] of [[a,'e2','e4'],[c,'e7','e5']]){await p.waitForFunction(()=>!S.lock);await p.click('[data-q='+from+']');await p.click('[data-q='+to+']')}
 await a.waitForFunction(()=>S.g.history().length===2);
 assert.equal(await a.evaluate(()=>S.g.fen()),await c.evaluate(()=>S.g.fen()));console.log('positions match')
+await c.click('[data-q=g8]');await c.click('[data-q=f6]');await c.waitForFunction(()=>pmQueue.length===1);
+await c.evaluate(()=>document.querySelector('#bd').dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',isPrimary:false})));
+assert.equal(await c.evaluate(()=>pmQueue.length),0);
 await c.click('[data-q=g8]');await c.click('[data-q=f6]');await c.waitForFunction(()=>pmQueue.length===1);await a.click('[data-q=g1]');await a.click('[data-q=f3]');await a.waitForFunction(()=>S.g.history().length===4);assert.equal(await a.evaluate(()=>S.g.history().join(' ')),'e4 e5 Nf3 Nf6');console.log('premove ok');
 assert.deepEqual(await measure(a),before);
 assert.equal(await a.locator('#mv span:last-child').innerText(),'Nf6');
@@ -72,5 +75,49 @@ if(process.env.TEST_VOICE==='offline'){
  for(const p of [a,c])assert.equal(await p.evaluate(()=>{const track=stream.getTracks()[0];stopVoice();return track.readyState}),'ended');
  console.log('two-way synthetic audio OK');
 }
+await a.click('[data-q=f3]');await a.click('[data-q=e5]');
+await c.waitForFunction(()=>S.g.history().length===5);
+assert.ok((await a.locator('#playerLine .shTaken').innerText()).includes('+1'));
+const beforeReload=await c.evaluate(()=>S.g.fen());
+await c.goto(base+'online.html');await c.click('#resumeGame');await c.waitForFunction(()=>typeof onlineState!=='undefined'&&onlineState?.state.started);
+assert.equal(await c.evaluate(()=>S.g.fen()),beforeReload);
+console.log('capture and reconnect OK');
+await c.evaluate(()=>onlineAction('resign'));
+await c.waitForSelector('#shEnd:not([hidden])');
+await button(c,'shEnd','پێداچوونەوە');await c.click('.shReplay button:text-is("ڕاهێنان")');
+assert.equal(await c.locator('.shMini img').count(),32);
+await c.keyboard.press('Escape');
+await a.waitForSelector('#shEnd:not([hidden])');
+await button(a,'shEnd','پێداچوونەوە');
+await a.click('.shReplay button:text-is("سەرەتا")');
+assert.equal(await a.locator('.shMini img').count(),32);
+await a.click('.shReplay button:text-is("دواتر")');
+await a.keyboard.press('Escape');
+const old=a.url();
+await button(a,'shEnd','دووبارە');
+await button(c,'shEnd','قبوڵکردن');
+for(const p of [a,c]){
+ await p.waitForURL(url=>url.href!==old&&url.pathname.endsWith('friend-game.html'),{waitUntil:'commit'});
+ await p.waitForFunction(()=>typeof onlineState!=='undefined'&&onlineState?.state.started&&onlineState.state.ply===0);
+ assert.equal(await p.evaluate(()=>onlineState.inc),2000);
+}
+console.log('review and rematch OK');
+const spectator=await context.newPage();
+await spectator.addInitScript(()=>window.userID='viewer');
+await spectator.goto(base+'friend.html');
+await spectator.evaluate(()=>{
+ window.watchPublic(cb=>{
+  window.updatePublic=cb;
+  cb({visibility:'public',white:'a',black:'b',members:{a:{name:'A'},b:{name:'B'}},state:{pgn:'1. e4 e5'}});
+  return ()=>{window.unsubscribed=true};
+ });
+});
+assert.equal(await spectator.locator('.shMini img').count(),32);
+await spectator.evaluate(()=>window.updatePublic({visibility:'public',white:'a',black:'b',members:{},state:{pgn:'1. e4 d5 2. exd5'}}));
+assert.equal(await spectator.locator('.shMini img').count(),31);
+await spectator.keyboard.press('Escape');
+await spectator.waitForFunction(()=>window.unsubscribed);
+await spectator.close();
+console.log('public spectator OK');
 }catch(e){console.log(e.message.slice(0,420));for(const p of [a,c])console.log(p.url(),(await p.locator('body').innerText()).slice(0,420));process.exitCode=1}finally{await b.close()}
 })()
